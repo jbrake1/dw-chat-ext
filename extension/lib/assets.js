@@ -4,7 +4,10 @@
  * can stage it at the path the reply names. Generic: which elements are chips, which button downloads one, and which hosts
  * may be fetched all come from instr.steps.files.generated. Nothing is clicked except a chip's own download button, and
  * never one the instructions' guard forbids. A chip whose bytes cannot be read is reported by name only.
- * Result: { assets: [{name, mime, b64, size, via}], missed: [{name, why}], tags: n }  (tags = "[file-tag: ...]" text left
+ * v0.1.18: also finds links and pictures that are not in the instructions' chip selectors (a link to /workspace/artifacts/x.jpg,
+ * a sandbox: link, an image the AI generated), resolves relative links, and pairs a generic attachment name (image.jpg) with
+ * the name the reply gave it (aliases). Reads only: it fetches, or clicks the chip's own download button, nothing else.
+ * Result: { assets: [{name, mime, b64, size, via, aliases}], missed: [{name, why}], tags: n, seen: [{name, how, got}] }  (tags = "[file-tag: ...]" text left
  * in the reply where the site failed to show a chip). */
 (function (root, factory) {
   var I = (typeof module === 'object' && module.exports) ? require('./interpreter.js') : root.DWX;
@@ -125,13 +128,19 @@
     for (var i = 0; i < inner.length && !n; i++) n = attrName(inner[i]);
     return n || nameIn(el.textContent);
   }
-  function chipUrl(el, cfg) {
+  function chipUrl(el, cfg, win) {
     var list = [el].concat(Array.prototype.slice.call(el.querySelectorAll ? el.querySelectorAll('a[href], img[src]') : []));
     for (var i = 0; i < list.length; i++) {
       var u = list[i].getAttribute('href') || list[i].getAttribute('src') || '';
-      if (u && /^(blob:|data:|https:)/i.test(u)) return u;
+      if (!u || /^sandbox:/i.test(u)) continue;
+      if (/^(blob:|data:|https:)/i.test(u)) return u;
+      if (win && /^\/(?!\/)|^\.\.?\//.test(u)) { try { var a = new win.URL(u, win.location.href).href; if (/^https:/i.test(a)) return a; } catch (e) {} }   // v0.1.18: a site-relative link
     }
     return '';
+  }
+  function hasSandboxLink(el) {
+    if (/^sandbox:/i.test((el.getAttribute && el.getAttribute('href')) || '')) return true;
+    return !!(el.querySelector && el.querySelector('a[href^="sandbox:"]'));
   }
   function chipButton(el, cfg, guard) {
     var sels = cfg.downloadSelectors || [];
@@ -191,6 +200,41 @@
         if (wholeName(all[i])) add(all[i], 'name');
       }
     }
+    // v0.1.18: links and pictures the selectors above did not name. A link whose text, download name or path ends in a file
+    // name (/workspace/artifacts/x.jpg, sandbox:/mnt/data/x.png, a CDN url), and a picture the AI generated. Same-site and
+    // allowed hosts only; prose links to other sites are not files the AI made.
+    if (cfg.anyLinks !== false) {
+      var links = target.querySelectorAll ? target.querySelectorAll('a[href]') : [];
+      for (var k = 0; k < links.length && out.length < LIM.files * 2; k++) {
+        var a = links[k], href = a.getAttribute('href') || '';
+        if (seen.has(a) || inCode(a, target)) continue;
+        var nm = cleanName(a.getAttribute('download')) || nameIn(a.textContent) || nameIn(a.getAttribute('aria-label')) || nameIn(a.getAttribute('title')) || nameIn(href.split('?')[0].split('#')[0].split('/').pop());
+        if (!nm || names[nm.toLowerCase()]) continue;
+        if (/\.html?$/i.test(nm) && !a.hasAttribute('download')) continue;     // a link to a page is not a file the AI made
+        var rel = /^(\/(?!\/)|\.\.?\/|sandbox:|blob:|data:)/i.test(href);
+        if (!rel && !(/^https:/i.test(href) && hostOk(href, cfg.allowedHosts, win))) continue;
+        seen.add(a); names[nm.toLowerCase()] = 1;
+        out.push({ el: a, name: nm, how: 'link' });
+      }
+    }
+    if (cfg.anyImages !== false) {
+      var imgs = target.querySelectorAll ? target.querySelectorAll('img[src]') : [];
+      for (var q = 0; q < imgs.length && out.length < LIM.files * 2; q++) {
+        var im = imgs[q], src = im.getAttribute('src') || '';
+        if (seen.has(im) || inCode(im, target) || !/^(https:|blob:|data:image\/)/i.test(src)) continue;
+        if (im.closest && im.closest('a[href]') && seen.has(im.closest('a[href]'))) continue;
+        var cls = String(im.getAttribute('class') || '') + ' ' + String(im.getAttribute('alt') || '');
+        if (/avatar|emoji|favicon|logo|icon|citation|source/i.test(cls)) continue;
+        if (!/^(blob:|data:)/i.test(src) && !hostOk(src, cfg.allowedHosts, win)) continue;
+        var w = im.naturalWidth || +im.getAttribute('width') || 0;
+        if (w && w < 96) continue;
+        var base = cleanName(attrName(im)) || nameIn(src.split('?')[0].split('#')[0].split('/').pop()) || '';
+        if (!base) base = 'image';                                              // typed from the bytes once they are read
+        if (names[base.toLowerCase()]) base = base.replace(/(\.[a-z0-9]+)?$/i, '-' + (q + 1) + '$1');
+        seen.add(im); names[base.toLowerCase()] = 1;
+        out.push({ el: im, name: base, how: 'img' });
+      }
+    }
     return out.slice(0, LIM.files);
   }
   function countTags(text, cfg) {
@@ -213,27 +257,57 @@
     var hook = cfg.useHook ? await hookAlive(win, 600) : false;
     if (cfg.useHook && !hook && env.ensureHook) { try { await env.ensureHook(); } catch (e) {} hook = await hookAlive(win, 1500); }
     var total = 0, t0 = Date.now(), budget = cfg.timeoutMs || 25000;
+    res.seen = [];
     for (var i = 0; i < chips.length; i++) {
       var c = chips[i], got = null, via = '';
-      if (Date.now() - t0 > budget) { res.missed.push({ name: c.name, why: 'time' }); continue; }
-      var url = chipUrl(c.el, cfg);
+      if (Date.now() - t0 > budget) { res.missed.push({ name: c.name, why: 'time' }); res.seen.push({ name: c.name, how: c.how, got: false }); continue; }
+      var url = chipUrl(c.el, cfg, win);
       if (url && hostOk(url, cfg.allowedHosts, win)) {
         got = hook ? await hookCall(win, { type: 'fetch', url: url }, cfg.fetchMs || 12000) : await directFetch(win, url);
         via = 'link';
       }
       if ((!got || !got.ok) && hook && cfg.click !== false) {
-        var btn = chipButton(c.el, cfg, instr.guard);
+        var btn = chipButton(c.el, cfg, instr.guard) || (hasSandboxLink(c.el) && !I.blockedByGuard(c.el, instr.guard) ? (c.el.matches && c.el.matches('a[href^="sandbox:"]') ? c.el : c.el.querySelector('a[href^="sandbox:"]')) : null);
         if (btn) { got = await captureClick(win, btn, cfg.captureMs || 8000); via = 'download'; }
       }
-      if (!got || !got.ok) { res.missed.push({ name: c.name, why: (got && got.why) || (url ? 'fetch' : 'no_link') }); continue; }
+      if (!got || !got.ok) { res.missed.push({ name: c.name, why: (got && got.why) || (url ? 'fetch' : 'no_link') }); res.seen.push({ name: c.name, how: c.how, got: false }); continue; }
       var name = c.name;
-      if (!bytesMatch(name, got.u8)) { res.missed.push({ name: name, why: 'type' }); continue; }
-      if (got.u8.length > LIM.file || total + got.u8.length > LIM.total) { res.missed.push({ name: name, why: 'size' }); continue; }
+      if (!EXT_MIME[extOf(name)]) { var te = typeFromBytes(got.u8, got.mime); if (te) name = name.replace(/\.[A-Za-z0-9]{1,5}$/, '') + '.' + te; }   // 'image' -> image.jpg
+      if (!bytesMatch(name, got.u8)) { res.missed.push({ name: name, why: 'type' }); res.seen.push({ name: name, how: c.how, got: false }); continue; }
+      if (got.u8.length > LIM.file || total + got.u8.length > LIM.total) { res.missed.push({ name: name, why: 'size' }); res.seen.push({ name: name, how: c.how, got: false }); continue; }
       total += got.u8.length;
-      res.assets.push({ name: name, mime: EXT_MIME[extOf(name)], b64: b64(got.u8), size: got.u8.length, via: via });
+      res.assets.push({ name: name, mime: EXT_MIME[extOf(name)], b64: b64(got.u8), size: got.u8.length, via: via, aliases: [] });
+      res.seen.push({ name: name, how: c.how, got: true });
     }
+    pairAliases(res);
     return res;
   }
 
-  return { collectAssets: collectAssets, findChips: findChips, bytesMatch: bytesMatch, assetName: cleanName, ASSET_LIM: LIM };
+  // The bytes' own type, for a picture whose link gave no usable name.
+  function typeFromBytes(u8, mime) {
+    if (!u8 || u8.length < 4) return '';
+    if (u8[0] === 0x89 && u8[1] === 0x50 && u8[2] === 0x4E && u8[3] === 0x47) return 'png';
+    if (u8[0] === 0xFF && u8[1] === 0xD8 && u8[2] === 0xFF) return 'jpg';
+    if (u8[0] === 0x47 && u8[1] === 0x49 && u8[2] === 0x46) return 'gif';
+    if (u8.length > 12 && u8[0] === 0x52 && u8[8] === 0x57 && u8[9] === 0x45 && u8[10] === 0x42 && u8[11] === 0x50) return 'webp';
+    return '';
+  }
+  // A site often shows a generated picture under a generic name (image.jpg) while the reply links the name it meant
+  // (/workspace/artifacts/how-it-works-bg.jpg, which is not a real URL). When the same number of generic-named files and
+  // unread names of one type are left, they are the same files, in order: record the reply's name as an alias.
+  var GENERIC = /^(image|img|download|file|attachment|untitled|output|artifact|generated[-_ ]?image|grok[-_ ]?image|gemini[-_ ]?generated[-_ ]?image[-_a-z0-9]*|dall[-_ ]?e[-_a-z0-9]*|chatgpt[-_ ]?image[-_a-z0-9]*)[-_ ]?\d*\.[A-Za-z0-9]{1,5}$/i;
+  function normExt(n) { var e = extOf(n); return e === 'jpeg' ? 'jpg' : e; }
+  function pairAliases(res) {
+    var exts = {};
+    res.assets.forEach(function (a) { exts[normExt(a.name)] = 1; });
+    Object.keys(exts).forEach(function (e) {
+      var gen = res.assets.filter(function (a) { return normExt(a.name) === e && GENERIC.test(a.name); });
+      var unread = res.missed.filter(function (m) { return normExt(m.name) === e && !GENERIC.test(m.name) && !res.assets.some(function (a) { return a.name.toLowerCase() === String(m.name).toLowerCase(); }); });
+      if (!gen.length || gen.length !== unread.length) return;
+      gen.forEach(function (a, i) { a.aliases.push(unread[i].name); });
+      res.missed = res.missed.filter(function (m) { return unread.indexOf(m) < 0; });
+    });
+  }
+
+  return { collectAssets: collectAssets, findChips: findChips, pairAliases: pairAliases, bytesMatch: bytesMatch, assetName: cleanName, ASSET_LIM: LIM };
 });

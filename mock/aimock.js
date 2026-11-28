@@ -95,6 +95,30 @@
       return 'DWX-FILE-BEGIN path="' + path + '" type="' + type + '" bytes="' + bytes + '" md5="' + md5 + '" encoding="text"';
     };
     var reply = q.get('reply') || '';
+    // v0.1.18 (the Grok report): the page is in the envelope; the new background picture is a generated "image.jpg" chip
+    // (a data: link here) plus a /workspace/artifacts/... link that is not a real URL. chipimg: no chip block in the
+    // envelope. chipblock: the envelope has an encoding="chip" block (bytes="-" md5="-") naming image.jpg.
+    if (reply === 'chipimg' || reply === 'chipblock') {
+      var CH_HTML = '<!doctype html>\n<html><head><style>body{background:url(/assets/img/how-it-works-bg.jpg)}</style></head><body><h1>How it works</h1></body></html>\n';
+      var CH_MD5 = '65a0d311a58bd621adc22e08bded73d3', CH_BYTES = '145';
+      ptxt(begin('/editor.html', 'text/html', CH_BYTES, CH_MD5));
+      md.appendChild(M.codeBlock('html', CH_HTML));
+      ptxt('DWX-FILE-END path="/editor.html"');
+      if (reply === 'chipblock') {
+        ptxt('DWX-FILE-BEGIN path="/assets/img/how-it-works-bg.jpg" type="image/jpeg" bytes="-" md5="-" encoding="chip"');
+        ptxt('image.jpg');
+        ptxt('DWX-FILE-END path="/assets/img/how-it-works-bg.jpg"');
+      }
+      ptxt('DWX-MANIFEST');
+      ptxt('path="/editor.html" type="text/html" bytes="' + CH_BYTES + '" md5="' + CH_MD5 + '"');
+      if (reply === 'chipblock') ptxt('path="/assets/img/how-it-works-bg.jpg" type="image/jpeg" bytes="-" md5="-"');
+      ptxt('DWX-MANIFEST-END');
+      ptxt('Save the image as assets/img/how-it-works-bg.jpg (or update the background URL in the style block if you use a different path).');
+      var la = document.createElement('p'); la.innerHTML = '<a href="/workspace/artifacts/how-it-works-bg.jpg">/workspace/artifacts/how-it-works-bg.jpg</a>'; md.appendChild(la);
+      var jb = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2Q==';
+      var lb = document.createElement('p'); lb.innerHTML = '<a download="image.jpg" href="' + jb + '">image.jpg</a>'; md.appendChild(lb);
+      return;
+    }
     if (reply === 'envelope' || reply === 'envelope-trunc' || reply === 'envelope-mismatch' || reply === 'envelope-mixed') {
       if (reply === 'envelope') {
         ptxt(begin('/index.html', 'text/html', ENV_HTML_BYTES, ENV_HTML_MD5));

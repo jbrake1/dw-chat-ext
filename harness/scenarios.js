@@ -1420,4 +1420,69 @@ scenarios['envelope-mixed'] = async (env) => {
   return c.steps;
 };
 
+// v0.1.18 (the Grok report): a generated "image.jpg" chip with a /workspace/artifacts/ link, with and without a chip block in
+// the envelope. The background picture must be staged (no MISSING), so Publish is not blocked.
+async function chipImageCase(env, mode) {
+  const c = new L.Checks();
+  await env.login();
+  await setNewChatUrl(env, 'grok', env.mock.grokUrl + '/?speed=15&tokens=14&reply=' + mode);
+  await env.sw.evaluate(() => self.__dw.setProvider('grok'));
+  const dw = await env.ctx.newPage();
+  await dw.goto(env.dwUrl + '/editor.html');
+  env.dwPage = dw;
+  await dw.waitForSelector('#dw-markup-root, #dw-ext-root', { state: 'attached', timeout: 15000 });
+  const out = await sendAndWait(env, c, { timeout: 60000 });
+  c.check('done_detected', out.done === 'complete', out);
+  const card = await L.waitFor(async () => dw.evaluate(() => {
+    const r = document.getElementById('dw-ext-actions'); const sr = r && r.shadowRoot;
+    const box = sr && (sr.querySelector('[data-state=staged]') || sr.querySelector('[data-state=envelope]'));
+    if (!box) return null;
+    const pub = box.querySelector('[data-act=publish]');
+    return { state: box.getAttribute('data-state'), pub: pub ? pub.textContent : null, pubDisabled: pub ? !!pub.disabled : null,
+      files: Array.from(box.querySelectorAll('[data-role=dw-ext-files] li')).map((li) => li.textContent),
+      misses: Array.from(box.querySelectorAll('li.miss')).map((li) => li.textContent), text: box.textContent.slice(0, 600) };
+  }), 25000, 'staged card').catch((e) => ({ error: String(e) }));
+  const staged = (env.mock.state.staged || []).filter((x) => x.action === 'create').map((x) => x.file_path + '/' + x.file_name);
+  return { c, card, staged };
+}
+for (const mode of ['chipimg', 'chipblock']) {
+  scenarios['grok-' + mode] = async (env) => {
+    const { c, card, staged } = await chipImageCase(env, mode);
+    c.check('page_and_picture_staged', staged.some((s) => /editor\.html$/.test(s)) && staged.some((s) => /how-it-works-bg\.jpg$/.test(s)), staged);
+    c.check('no_missing_file', !!(card && !card.error && !(card.misses || []).length && !/MISSING/.test(card.text || '')), card);
+    c.check('publish_not_blocked', !!(card && /Publish/.test(card.pub || '') && card.pubDisabled === false), card);
+    return c.steps;
+  };
+}
+
+// v0.1.18: the page runs an older markup.js than the extension needs (it says no version in its hello). The extension fetches
+// markup.js again (cache: reload) and reloads the page ONCE; a page that is current is never reloaded.
+scenarios['stale-markup-reload'] = async (env) => {
+  const c = new L.Checks();
+  await env.login();
+  await env.openGpt('?speed=25&tokens=35');
+  const pr = await L.pair(env.sw, env.gptPattern);
+  c.check('paired_chat_tab', pr.ok, pr.code || null);
+  const fresh = await env.ctx.newPage(); let freshLoads = 0; fresh.on('load', () => { freshLoads++; });
+  await fresh.goto(env.dwUrl + '/');
+  await new Promise((r) => setTimeout(r, 2500));
+  c.check('current_page_not_reloaded', freshLoads === 1, { loads: freshLoads });
+  const dw = await env.ctx.newPage(); let loads = 0; dw.on('load', () => { loads++; });
+  let refetch = 0; dw.on('request', (rq) => { if (/\/markup\/markup\.js/.test(rq.url())) refetch++; });
+  await dw.goto(env.dwUrl + '/');
+  await dw.waitForSelector('#dw-ext-root', { state: 'attached', timeout: 15000 });
+  await L.sleep(1500);
+  c.check('current_hello_does_not_reload', loads === 1 && refetch <= 1, { loads, refetch });
+  refetch = 0;
+  // an older markup.js: its hello carries no version
+  await dw.evaluate(() => window.postMessage({ source: 'dw-edit', type: 'dw-ext-hello', v: 1, panel: true, wantEvents: true }, location.origin));
+  await L.waitFor(async () => (loads >= 2 ? loads : null), 15000, 'reload after refetch').catch(() => null);
+  await new Promise((r) => setTimeout(r, 3000));
+  c.check('stale_page_refetched_markup_once', refetch === 1, { refetch });
+  c.check('stale_page_reloaded_once_not_in_a_loop', loads === 2, { loads });
+  const key = await dw.evaluate(() => Object.keys(sessionStorage).filter((k) => /^dwx_mk_fix_/.test(k)));
+  c.check('guard_recorded', key.length === 1, key);
+  return c.steps;
+};
+
 module.exports.scenarios = scenarios;

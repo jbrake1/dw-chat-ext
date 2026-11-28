@@ -158,7 +158,7 @@
   }
   var XT_VER = /^[0-9A-Za-z._-]{1,32}$/;
   function xtPost(type, extra) { var m = { source: 'dw-edit', type: type, v: 1, sid: XT.sid }; for (var k in (extra || {})) m[k] = extra[k]; window.postMessage(m, location.origin); }
-  function xtHello() { xtPost('dw-ext-hello', { panel: true, wantEvents: true }); }
+  function xtHello() { xtPost('dw-ext-hello', { panel: true, wantEvents: true, mv: '0.1.18' }); }
   function xtAskStatus() { xtPost('dw-ext-status'); }
   function xtVer(v) { v = String(v || ''); return v ? (v.charAt(0) === 'v' ? v : 'v' + v) : ''; }
   function xtParseStatus(d) {
@@ -427,7 +427,7 @@
     var done = false;
     function finish(ext) {
       if (done) return; done = true; XT.diagWait = null;
-      var out = { page: { v: 'markup-0.1.17', t: Date.now(), active: XT.active, paired: XT.paired, missing: XT.missing, ai: XT.ai, log: xtLogGet().slice(-60) }, ext: ext || { note: 'extension did not answer' } };
+      var out = { page: { v: 'markup-0.1.18', t: Date.now(), active: XT.active, paired: XT.paired, missing: XT.missing, ai: XT.ai, log: xtLogGet().slice(-60) }, ext: ext || { note: 'extension did not answer' } };
       var text = JSON.stringify(out, null, 1);
       function fallback() {
         var host = XT.feedScroll || XT.box;
@@ -1605,7 +1605,13 @@
     var s = String(text == null ? '' : text).replace(/^\uFEFF/, '');
     var trimmed = s.replace(/^\s+/, '').replace(/\s+$/, '');
     var m = /^```[^\n]*\n([\s\S]*?)\n?```$/.exec(trimmed);
-    return m ? m[1] : s;
+    if (m) return m[1];
+    // v0.1.18: a rendered code block can leave its header text (the language, "Copy code") around the fence in the reply
+    // text, so the fence is not the first thing in the body. Take the one fenced block when only short header words
+    // surround it (not a file that merely contains a fence).
+    var h = /^([^`\n]{0,40}(?:\n[^`\n]{0,40}){0,2})\n```[^\n]*\n([\s\S]*?)\n?```[ \t]*((?:\n?[^`\n]{0,40}){0,2})$/.exec(trimmed);
+    if (h && /^[\sA-Za-z0-9+#._:-]*$/.test(h[1]) && /^[\sA-Za-z0-9+#._:-]*$/.test(h[3])) return h[2];
+    return s;
   }
 
   // Markdown fences often add or drop a trailing newline. Prefer the candidate that
@@ -1649,15 +1655,45 @@
     return btoa(s);
   }
 
-  function findChip(assets, name) {
-    var want = String(name || '').trim(), i, a, hit = null;
-    if (!want || !Array.isArray(assets)) return null;
-    for (i = 0; i < assets.length; i++) {
-      a = assets[i];
-      if (a && a.name === want) return a;
-      if (!hit && a && String(a.name || '').toLowerCase() === want.toLowerCase()) hit = a;
+  function chipNames(a) {
+    var out = [];
+    if (a && a.name) out.push(String(a.name));
+    if (a && Array.isArray(a.aliases)) a.aliases.forEach(function (x) { if (x) out.push(String(x)); });
+    return out;
+  }
+  function baseOf(p) { return String(p || '').split('?')[0].split('#')[0].split('/').pop().split('\\').pop(); }
+  function extOfName(n) { var m = /\.([A-Za-z0-9]{1,5})$/.exec(String(n || '')); var e = m ? m[1].toLowerCase() : ''; return e === 'jpeg' ? 'jpg' : e; }
+  // v0.1.18: a chip is found by the exact name on the line, then by any name the chip is also known by (a generated picture
+  // is often shown as image.jpg while the reply links the name it wants), then by the base name of the file's path, and
+  // last as the only still-unclaimed attachment of the file's type. `used` holds the names already given to another file.
+  function findChip(assets, name, path, used) {
+    var want = String(name || '').trim(), i, a, n, hit = null, lw = want.toLowerCase();
+    used = used || {};
+    if (!Array.isArray(assets)) return null;
+    function free(x) { return x && !used[x.name]; }
+    function pass(match) {
+      for (var i2 = 0; i2 < assets.length; i2++) {
+        var x = assets[i2];
+        if (!x || typeof x.b64 !== 'string') continue;
+        if (chipNames(x).some(match)) return x;
+      }
+      return null;
     }
-    return hit;
+    if (want) {
+      hit = pass(function (n2) { return n2 === want; }) || pass(function (n2) { return n2.toLowerCase() === lw; });
+      if (hit) return hit;
+    }
+    var pb = baseOf(path).toLowerCase();
+    if (pb) {
+      hit = pass(function (n2) { return n2.toLowerCase() === pb; });
+      if (hit) return hit;
+    }
+    var pe = extOfName(path || want);
+    if (pe) {
+      var same = assets.filter(function (x) { return x && typeof x.b64 === 'string' && free(x) && extOfName(x.name) === pe; });
+      if (same.length === 1) return same[0];
+    }
+    return null;
   }
 
   function issue(list, code, path, detail) {
@@ -1683,20 +1719,27 @@
     };
   }
 
-  function resolveContent(file, raw, assets, issues) {
+  function resolveContent(file, raw, assets, issues, used) {
+    used = used || {};
     var enc = file.encoding;
     if (!ENCODINGS[enc]) { issue(issues, 'unknown_encoding', file.path, enc); file.ok = false; return; }
     if (enc === 'chip') {
-      var name = String(raw || '').trim().split(/\s+/)[0];
+      var name = String(raw || '').trim().split(/\s+/)[0].replace(/^[`'"*\[(]+|[`'"*\])]+$/g, '');
       file.chip = name;
-      var chip = findChip(assets, name);
-      if (!chip || typeof chip.b64 !== 'string') { issue(issues, 'chip_missing', file.path, name || '(empty)'); file.ok = false; return; }
+      var chip = findChip(assets, name, file.path, used);
+      if (!chip) {
+        var have = (Array.isArray(assets) ? assets : []).map(function (x) { return x && x.name; }).filter(Boolean).slice(0, 6).join(', ');
+        issue(issues, 'chip_missing', file.path, (name || '(empty)') + (have ? ' (attachments read from the reply: ' + have + ')' : ' (no attachment could be read from the reply)'));
+        file.ok = false; return;
+      }
+      used[chip.name] = 1;
       var decoded = b64Decode(chip.b64);
       if (!decoded) { issue(issues, 'invalid_base64', file.path, name); file.ok = false; return; }
       file.bytes = decoded.length;
       file.md5 = md5hex(decoded);
       file.b64 = chip.b64.replace(/\s+/g, '');
       file.type = file.type || chip.mime || '';
+      file.chipName = chip.name;
       return;
     }
     if (enc === 'base64') {
@@ -1716,6 +1759,7 @@
   }
 
   function checkSums(file, issues) {
+    if (file.encoding === 'chip') { if (file.bytes > MAX_FILE) { issue(issues, 'too_large', file.path); file.ok = false; } return; }   // v0.1.18: the editor measured the file itself
     if (file.bytesAttr != null && file.bytes != null && file.bytesAttr !== file.bytes) {
       issue(issues, 'length_mismatch', file.path, 'declared ' + file.bytesAttr + ', actual ' + file.bytes);
       file.ok = false;
@@ -1762,7 +1806,7 @@
     if (!found) return result;
 
     var lines = raw.replace(/\r\n/g, '\n').split('\n');
-    var i = 0, total = 0, used = {};
+    var i = 0, total = 0, used = {}, usedChips = {};
     while (i < lines.length && files.length < MAX_FILES) {
       var t = lines[i].trim();
       if (t.indexOf(BEGIN) === 0) {
@@ -1789,7 +1833,7 @@
           file.ok = false;
         }
         var rawBody = lines.slice(i + 1, endAt).join('\n');
-        resolveContent(file, rawBody, assets, issues);
+        resolveContent(file, rawBody, assets, issues, usedChips);
         if (file.ok && file.bytes != null) {
           if (total + file.bytes > MAX_TOTAL) { issue(issues, 'too_large', file.path, 'total'); file.ok = false; }
           else total += file.bytes;
@@ -1821,6 +1865,7 @@
         manifest.forEach(function (m) {
           var f = inFiles[m.path];
           if (!f) { issue(issues, 'manifest_mismatch', m.path, 'listed in the manifest but no file block'); return; }
+          if (f.encoding === 'chip') return;                                     // v0.1.18: a chip's size and md5 are measured, not declared
           if (m.bytes != null && f.bytes != null && m.bytes !== f.bytes) issue(issues, 'manifest_mismatch', m.path, 'bytes');
           if (m.md5 && f.md5 && m.md5 !== f.md5) issue(issues, 'manifest_mismatch', m.path, 'md5');
           if (m.type && f.type && m.type !== f.type) issue(issues, 'manifest_mismatch', m.path, 'type');
@@ -1892,7 +1937,7 @@
       'Then the complete file:',
       '- encoding="text": the complete file text. You may wrap it in one markdown code fence; the editor removes that fence.',
       '- encoding="base64": the complete file as raw base64 only (no data: prefix), for pictures, PDFs and other binary files you cannot return as text.',
-      '- encoding="chip": one line with the exact file name of a downloadable attachment you also provided (for example beach-1600.webp).',
+      '- encoding="chip": for a picture or other binary file you made or edited and cannot paste as text or base64 (an image you generated, for example), attach it to your reply as a downloadable file or image and put one line here with the attachment\'s exact file name (for example how-it-works-bg.jpg). Still write the block, with the exact path where the page will use it. For a chip you cannot know the size or md5, so write bytes="-" and md5="-" (the editor measures the file itself). Do not tell the user to save the file by hand and do not name a path in prose instead of writing the block.',
       '',
       'Then:',
       '',
@@ -1904,7 +1949,7 @@
       'path="/exact/path" type="mime/type" bytes="N" md5="32-character-lowercase-hex"',
       MAN_END,
       '',
-      'bytes is the UTF-8 byte length of the file itself (for base64 or chip, the decoded file size). md5 is the MD5 of those same file bytes, as 32 lowercase hex characters. Use the same file names and paths as the attached sources. Return only files that must change, each as a COMPLETE file (not a diff or a fragment). A download link or chip alone is not enough unless that file also has an encoding="chip" block that names it exactly. HTML pages must be a complete document, starting with <!DOCTYPE html> (or <html>) and ending with </html>.',
+      'bytes is the UTF-8 byte length of the file itself (for base64, the decoded file size). md5 is the MD5 of those same file bytes, as 32 lowercase hex characters. (Only for encoding="chip" use bytes="-" and md5="-".) Use the same file names and paths as the attached sources. Return only files that must change, each as a COMPLETE file (not a diff or a fragment). A download link, chip or image alone is not enough: every file, including every picture or binary file the page uses, needs its own block, and a file you attach needs an encoding="chip" block that names it exactly. HTML pages must be a complete document, starting with <!DOCTYPE html> (or <html>) and ending with </html>.',
       '',
       'Example:',
       '',
@@ -2286,9 +2331,26 @@
     p.then(function (all) {
       return xtCheckRefs(all, sent).then(function (chk) { return { all: all, chk: chk }; }, function () { return { all: all, chk: { missing: [], warn: [], old: [], refs: {}, groups: [] } }; });
     }).then(function (r) {
+      // v0.1.18: a file the AI made under a generic name fills a link that points nowhere (second check with it staged)
+      var extra = (gen.left && gen.left.length && r.chk.missing && r.chk.missing.length) ? xtPairMissing(gen.left, r.chk.missing, have) : [];
+      if (!extra.length) return r;
+      var all2 = xtCap(r.all.concat(extra)), paired = {};
+      extra.forEach(function (u) { paired[u.file.path] = 1; });
+      gen.unplaced = gen.unplaced.filter(function (n) { return !gen.left.some(function (a) { return a.name === n && extra.some(function (u) { return u.content && u.content.b64 === a.b64; }); }); });
+      return xtCheckRefs(all2, sent).then(function (chk2) { return { all: all2, chk: chk2 }; }, function () { return r; });
+    }).then(function (r) {
       r.chk.unplaced = gen.unplaced; r.chk.tags = d.assetsMissed ? d.assetsMissed.tags | 0 : 0;
       r.chk.unread = d.assetsMissed && Array.isArray(d.assetsMissed.names) ? d.assetsMissed.names.map(function (x) { return String(x.name || ''); }).filter(Boolean) : [];
       var env = xtEnvelopeOf(d);
+      try {                                                                       // v0.1.18: names only (no bytes), so Copy diagnostics shows what the reply's files were read as
+        xtLog('assets', {
+          got: (Array.isArray(d.assets) ? d.assets : []).slice(0, 8).map(function (a) { return String(a.name || '').slice(0, 60) + (a.aliases && a.aliases.length ? '~' + a.aliases.join('|').slice(0, 80) : ''); }),
+          seen: d.assetsMissed && d.assetsMissed.seen ? d.assetsMissed.seen.slice(0, 12) : [],
+          unread: d.assetsMissed && d.assetsMissed.names ? d.assetsMissed.names.slice(0, 8) : [],
+          unplaced: (gen.unplaced || []).slice(0, 8), paired: r.all.filter(function (u) { return u.paired; }).map(function (u) { return u.file.path; }),
+          env: env && env.found ? { ok: !!env.ok, files: (env.files || []).map(function (f) { return f.path + (f.ok ? '' : '!') + (f.chipName ? '<' + f.chipName : ''); }).slice(0, 8), issues: (env.issues || []).map(function (x) { return x.code; }).slice(0, 8) } : null
+        });
+      } catch (e) {}
       r.chk.envelope = env;
       r.chk.envelopeIssues = (env && env.found && !env.ok) ? (env.issues || []).slice(0, 20) : [];
       xtDone2(d, r.all, quiet, r.chk);
@@ -2302,32 +2364,64 @@
   function xtProsePaths(d) {
     var out = [], seen = {}, m, re = /(?:^|[\s(`'"*\[])(\/?(?:[A-Za-z0-9._~%-]+\/)*[A-Za-z0-9._~%-]+\.[A-Za-z0-9]{1,5})(?=$|[\s)`'",;:*\]]|\.(?:\s|$))/g, t = xtProse(d);
     var root = XT.app && brand ? '/' + brand + '/' : '/';
-    while ((m = re.exec(t))) { var p = xtResolveAny(m[1].replace(/^\/+/, ''), root); if (p && !seen[p]) { seen[p] = 1; out.push(p); } }
+    while ((m = re.exec(t))) {
+      if (/^\/?(?:workspace|mnt|tmp|sandbox|home|var|usr|opt)\//.test(m[1])) continue;         // v0.1.18: where the AI's own tool kept a file, not a path on this site
+      var p = xtResolveAny(m[1].replace(/^\/+/, ''), root); if (p && !seen[p]) { seen[p] = 1; out.push(p); }
+    }
     return out;
   }
+  function xtGenUp(a, path) {
+    var k = xtKind(path); if (!k) return null;
+    var content = (k === 'img' || k === 'pdf') ? { b64: a.b64 } : xtB64Text(a.b64);
+    if (content == null) return null;
+    var size = typeof content === 'string' ? new Blob([content]).size : Math.floor(a.b64.length * 3 / 4);
+    if (!size || size > XT_LIM.file) return null;
+    return { file: { path: path, name: xtBase(path), base: xtBase(path), kind: k, attach: false, page: false }, content: content, size: size, gen: true };
+  }
   function xtGenAssets(d, ups, have) {
-    var res = { ups: [], unplaced: [] };
+    var res = { ups: [], unplaced: [], left: [] };
     var assets = (Array.isArray(d.assets) ? d.assets : []).filter(function (a) { return a && typeof a.name === 'string' && typeof a.b64 === 'string' && XT_MIME[xtExt(a.name)]; });
     if (!assets.length) return res;
     var refs = [];
     ups.forEach(function (u) { if (typeof u.content === 'string' && (u.file.kind === 'html' || u.file.kind === 'css')) refs = refs.concat(xtAllRefs(u.content, u.file.path, u.file.kind)); });
     var prevSt = xtStagedGet(); if (prevSt) refs = refs.concat(prevSt.missing || [], prevSt.warn || []);   // a follow-up can fill a missing file or a fallback warning
     var prose = xtProsePaths(d);
+    var claimed = {};                                                            // v0.1.18: a chip the envelope already placed is not placed a second time
+    var env = xtEnvelopeOf(d);
+    ((env && env.files) || []).forEach(function (f) { if (f && f.ok && f.chipName) claimed[String(f.chipName).toLowerCase()] = 1; });
     assets.forEach(function (a) {
-      var nm = a.name.toLowerCase();
-      var byName = function (p) { return xtBase(p).toLowerCase() === nm; };
+      if (claimed[a.name.toLowerCase()]) return;
+      var nms = [a.name].concat(Array.isArray(a.aliases) ? a.aliases : []).map(function (x) { return String(x).toLowerCase(); });
+      var byName = function (p) { return nms.indexOf(xtBase(p).toLowerCase()) >= 0; };
       var path = refs.filter(byName)[0] || prose.filter(byName)[0] || '';
-      if (!path) { res.unplaced.push(a.name); return; }
+      if (!path) { res.unplaced.push(a.name); res.left.push(a); return; }
       if (have[path]) return;                                                    // the reply already sent this file as code
-      var k = xtKind(path); if (!k) { res.unplaced.push(a.name); return; }
-      var content = (k === 'img' || k === 'pdf') ? { b64: a.b64 } : xtB64Text(a.b64);
-      if (content == null) { res.unplaced.push(a.name); return; }
-      var size = typeof content === 'string' ? new Blob([content]).size : Math.floor(a.b64.length * 3 / 4);
-      if (!size || size > XT_LIM.file) { res.unplaced.push(a.name); return; }
+      var up = xtGenUp(a, path);
+      if (!up) { res.unplaced.push(a.name); return; }
       have[path] = 1;
-      res.ups.push({ file: { path: path, name: xtBase(path), base: xtBase(path), kind: k, attach: false, page: false }, content: content, size: size, gen: true });
+      res.ups.push(up);
     });
     return res;
+  }
+  // v0.1.18: files the AI made that no link or sentence names (a picture shown as image.jpg), against links the page now
+  // has that point at nothing. Only a missing path is ever filled, so no existing site file is replaced. One file of a
+  // type for one missing path of that type, or the clearest word match.
+  function xtPairMissing(left, missing, have) {
+    var out = [], used = {}, gone = {};
+    (left || []).forEach(function (a) {
+      var mime = XT_MIME[xtExt(a.name)];
+      var cands = (missing || []).filter(function (p) { return !have[p] && !used[p] && XT_MIME[xtExt(p)] === mime && xtKind(p); });
+      var pick = null;
+      if (cands.length === 1 && (left || []).filter(function (x) { return XT_MIME[xtExt(x.name)] === mime && !gone[x.name]; }).length === 1) pick = cands[0];
+      else if (cands.length) {
+        var best = 0;
+        cands.forEach(function (p) { var s = xtTokens(xtBase(p)).filter(function (tk) { return xtTokens(a.name).indexOf(tk) >= 0; }).length; if (s > best) { best = s; pick = p; } });
+      }
+      if (!pick) return;
+      var up = xtGenUp(a, pick); if (!up) return;
+      used[pick] = 1; gone[a.name] = 1; have[pick] = 1; up.paired = true; out.push(up);
+    });
+    return out;
   }
 
   // ----- v0.1.12: every file the new HTML/CSS links to must exist (on the site, or staged with it) before Publish -----

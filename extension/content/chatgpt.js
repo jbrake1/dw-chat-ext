@@ -61,7 +61,7 @@
             if (settled) return; settled = true;
             r = r || { assets: [], missed: [], tags: 0 };
             base.assets = r.assets || [];
-            if ((r.missed && r.missed.length) || r.tags) base.assetsMissed = { names: (r.missed || []).slice(0, 12).map(function (m) { return { name: String(m.name).slice(0, 120), why: String(m.why).slice(0, 20) }; }), tags: r.tags | 0 };
+            if ((r.missed && r.missed.length) || r.tags || (r.seen && r.seen.length && !(r.assets && r.assets.length))) base.assetsMissed = { names: (r.missed || []).slice(0, 12).map(function (m) { return { name: String(m.name).slice(0, 120), why: String(m.why).slice(0, 20) }; }), tags: r.tags | 0, seen: (r.seen || []).slice(0, 16) };
             if (base.assets.length) base.ok = true;
             sendResponse(withEnvelope(base, base.assets));
           };

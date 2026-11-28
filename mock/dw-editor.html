@@ -18,7 +18,7 @@
   var XT_VER = /^[0-9A-Za-z._-]{1,32}$/;
   var XT = { last: null, gotStatus: false, missing: false, timer: null, acked: false };
   window.__dwEvents = [];
-  function hello() { window.postMessage({ source: 'dw-edit', type: 'dw-ext-hello', v: 1, panel: OWN_PANEL, wantEvents: true }, location.origin); }
+  function hello() { window.postMessage({ source: 'dw-edit', type: 'dw-ext-hello', v: 1, panel: OWN_PANEL, wantEvents: true, mv: '0.1.18' }, location.origin); }
   function askStatus() { window.postMessage({ source: 'dw-edit', type: 'dw-ext-status', v: 1 }, location.origin); }
   function parseStatus(d) {
     if (!d || d.v !== 1) return null;

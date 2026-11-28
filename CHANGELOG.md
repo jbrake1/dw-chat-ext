@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.1.18 — 2026-11-28
+
+- **Generated images and files are staged instead of MISSING.** When an AI produced a picture or other binary it cannot inline (Grok's generated `image.jpg` with a `/workspace/artifacts/…` link, a ChatGPT `sandbox:` download, a Claude artifact link), the page referenced a path that was never staged and Publish stayed blocked. The adapters now read generated-file chips, download links and generated images in the latest reply (read-only: the bytes are fetched, nothing is clicked that could delete, rename or share), resolve site-relative and `/workspace/…` links, and map each attachment to the path the envelope or the reply names: exact name, case-insensitive name, the path's file name, or the one unclaimed attachment of the same type. A generic name like `image.jpg` is paired with the unread path of the same type. Recover reply and the rescan path read chips the same way. ChatGPT gained a generated-files block (it had none), Grok and Claude have broader selectors (instruction files: grok rev 3, claude rev 3, chatgpt rev 4).
+- **Shared prompt: binaries use `encoding="chip"`.** An AI that makes an image or other binary must still add a `DWX-FILE-BEGIN` block with the exact path and `encoding="chip"`, with `bytes="-" md5="-"`, and attach the file to the reply. A chip's md5 is advisory (an AI cannot know it); length and md5 are still checked for text and base64.
+- **Fenced code with a header label** ("html", "Copy") above the fence is read correctly.
+- **Stale editor script fixed.** `/markup/markup.js` was served without `Cache-Control` and requested by an unversioned URL, so a browser could keep an old copy after a deploy. The loader now asks for `/markup/markup.js?v=<ETag>`, and the extension notices a page whose markup.js is older than it needs, fetches the file again and reloads the page once. Diagnostics show `markup-0.1.18`.
+- The `revision_downgrade` line in the instructions status is expected: a remote pattern file older than the bundled one is ignored and the bundled one is used.
+
+
 ## v0.1.17 — 2026-11-28
 
 - **A single, checkable file envelope for every AI.** Suggest an edit now asks ChatGPT, Gemini, Grok and Claude — in the same words — to return every file in a fixed `DWX-FILE-BEGIN` / `DWX-FILE-END` block plus a `DWX-MANIFEST`. The markers are plain text so they survive Markdown rendering and copy. Each block names the path, type, byte length and md5; text can sit in one markdown fence, binary files can be raw base64, and a download chip can be named with `encoding="chip"`. One shared parser/validator (in the extension and in the editor) reads the envelope first, checks length, md5 and the manifest, and keeps the older `File:` / download-chip heuristics as a fallback. There is no per-provider format and no per-provider prompt suffix.

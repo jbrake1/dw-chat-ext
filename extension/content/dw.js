@@ -321,13 +321,18 @@
       var size = Math.floor(a.b64.length * 3 / 4);
       if (size > 10 * 1024 * 1024 || total + size > 30 * 1024 * 1024) return;
       total += size;
-      out.push({ name: a.name, mime: mime, b64: a.b64, size: size, via: a.via === 'download' ? 'download' : 'link' });
+      var al = (Array.isArray(a.aliases) ? a.aliases : []).filter(function (x) { return typeof x === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$/.test(x); }).slice(0, 4);   // v0.1.18: other names the reply gives this file
+      out.push({ name: a.name, mime: mime, b64: a.b64, size: size, via: a.via === 'download' ? 'download' : 'link', aliases: al });
     });
     return out;
   }
   function missed2(m) {
     if (!m || typeof m !== 'object') return null;
-    return { tags: Math.max(0, Math.min(50, m.tags | 0)), names: (Array.isArray(m.names) ? m.names : []).slice(0, 12).map(function (x) { return { name: String(x && x.name || '').slice(0, 120), why: String(x && x.why || '').slice(0, 20) }; }) };
+    return {
+      tags: Math.max(0, Math.min(50, m.tags | 0)),
+      names: (Array.isArray(m.names) ? m.names : []).slice(0, 12).map(function (x) { return { name: String(x && x.name || '').slice(0, 120), why: String(x && x.why || '').slice(0, 20) }; }),
+      seen: (Array.isArray(m.seen) ? m.seen : []).slice(0, 16).map(function (x) { return { name: String(x && x.name || '').slice(0, 120), how: String(x && x.how || '').slice(0, 12), got: !!(x && x.got) }; })   // v0.1.18: every chip/link/picture looked at, for Copy diagnostics
+    };
   }
   function files2(fs) { return (fs || []).map(function (f) { return { name: f.name, url: f.url, kind: f.kind, needsTab: !!f.needsTab }; }); }
   // v0.1.17: shared envelope payload (same shape for every provider), capped again here.
@@ -341,6 +346,7 @@
       if (typeof f.text === 'string' && f.text.length <= 10 * 1024 * 1024) o.text = f.text;
       if (typeof f.b64 === 'string' && /^[A-Za-z0-9+/=]+$/.test(f.b64.slice(0, 200))) o.b64 = f.b64;
       if (f.chip) o.chip = String(f.chip).slice(0, 160);
+      if (f.chipName) o.chipName = String(f.chipName).slice(0, 160);
       return o;
     }).filter(Boolean);
     return {
@@ -352,6 +358,28 @@
         return { path: String(m && m.path || '').slice(0, 300), type: String(m && m.type || '').slice(0, 80), bytes: m && typeof m.bytes === 'number' ? m.bytes : null, md5: String(m && m.md5 || '').slice(0, 32) };
       })
     };
+  }
+  // v0.1.18: the editor page loads /markup/markup.js by a fixed URL that the browser may keep (it had no cache headers), so a
+  // page can keep running an older markup.js than this extension needs. markup.js says its version in its hello (mv);
+  // when it is older than MIN_MARKUP (or says nothing, as 0.1.17 and older do), fetch it again with cache:'reload' (this
+  // refreshes the browser's copy) and reload the page once. The editor session survives a reload. Never loops: one try per
+  // tab session and extension version.
+  var MIN_MARKUP = '0.1.18';
+  function checkStaleMarkup(mv) {
+    try {
+      var cur = typeof mv === 'string' ? mv : '';
+      if (cur && /^\d+(\.\d+){1,3}$/.test(cur) && DWX.compareVersions(cur, MIN_MARKUP) >= 0) return;
+      var key = 'dwx_mk_fix_' + EXT_VERSION;
+      if (sessionStorage.getItem(key)) { dwLog('markup_stale', { have: cur || 'none', fixed: false, why: 'already_tried' }); return; }
+      sessionStorage.setItem(key, '1');
+      dwLog('markup_stale', { have: cur || 'none', want: MIN_MARKUP });
+      fetch('/markup/markup.js', { cache: 'reload', credentials: 'same-origin' }).then(function (r) {
+        dwLog('markup_refetch', { ok: r.ok, status: r.status });
+        return r.ok ? r.text() : null;
+      }).then(function (txt) {
+        if (txt && txt.indexOf('markup-0.') >= 0) setTimeout(function () { try { location.reload(); } catch (e) {} }, 300);
+      }, function () { dwLog('markup_refetch', { ok: false }); });
+    } catch (e) {}
   }
   async function uploadSnapshot(body) {
     var brand = '';
@@ -427,6 +455,7 @@
         return;
       }
       if (d.type === 'dw-ext-hello') {
+        checkStaleMarkup(d.mv);
         S.nativeHook = true; S.nativePanel = d.panel === true; S.wantEvents = d.wantEvents !== false;
         if (S.nativePanel && S.panel) { S.panel.destroy(); S.panel = null; }
         // Do not send dw-ext-ready here: a page that answers ready with hello would loop.

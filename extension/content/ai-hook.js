@@ -89,6 +89,9 @@
     if (!cap.on) return;
     var a = ev.target && ev.target.closest ? ev.target.closest('a[href]') : null;
     if (a && (a.hasAttribute('download') || /^blob:/i.test(a.href || ''))) { ev.preventDefault(); captured(a.href, a.getAttribute('download') || ''); }
+    // v0.1.18: a sandbox: link (ChatGPT) has no bytes of its own; the site's own click handler fetches the file and saves it
+    // through a blob, which the createObjectURL / anchor hooks above catch. Only stop the browser trying to navigate to it.
+    else if (a && /^sandbox:/i.test(a.getAttribute('href') || '')) ev.preventDefault();
   }, true);
   var origOpen = window.open;
   window.open = function (url) {

@@ -605,7 +605,7 @@ async function onGptEvent(sender, msg) {
         dl('gpt', { kind: 'recovered', job: job.id, after: evt.code });
         const done = { kind: 'done', status: 'complete', text: recov.text, files: recov.files, blocks: recov.blocks, assets: recov.assets, assetsMissed: recov.assetsMissed, envelope: recov.envelope, recovered: true, after: evt.code };
         await rememberConversation(job);
-        putLast(job.dwTabId, { sid: job.sid, jobId: job.id, pageUrl: job.pageUrl, pagePath: job.pagePath, status: 'complete', text: recov.text, files: recov.files, blocks: recov.blocks, assets: recov.assets, envelope: recov.envelope, provider: job.siteId, via: 'rescan' });
+        putLast(job.dwTabId, { sid: job.sid, jobId: job.id, pageUrl: job.pageUrl, pagePath: job.pagePath, status: 'complete', text: recov.text, files: recov.files, blocks: recov.blocks, assets: recov.assets, assetsMissed: recov.assetsMissed, envelope: recov.envelope, provider: job.siteId, via: 'rescan' });
         await tell(job.dwTabId, { type: 'sw:event', sid: job.sid, jobId: job.id, event: done });
         await finishJob(job.id);
         return { ok: true };

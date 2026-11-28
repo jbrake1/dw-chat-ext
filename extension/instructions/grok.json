@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "site": "grok",
-  "revision": 2,
-  "version": "2026.11.28-2",
+  "revision": 3,
+  "version": "2026.11.29-3",
   "minExtVersion": "0.1.13",
   "verified": false,
-  "notes": "rev 1 (v0.1.13). PARTLY VERIFIED: the composer (textarea aria-label 'Ask Grok anything', hidden input[type=file][multiple], attach button data-testid=attach-button, send button data-testid=chat-submit, Home page link) is from grok.com's public server-rendered HTML fetched 2026-11-25; a signed-in session may render a tiptap/ProseMirror editor instead, which the prompt list also covers. Reply bubbles, stop button, code blocks, attachment previews and generated-file chips are from public knowledge of Grok's web DOM and are UNVERIFIED. Every selector can be overridden by publishing a new revision of this file. rev 2 (v0.1.17): Returned files use the shared DWX-FILE envelope from the Suggest an edit prompt (the same format for ChatGPT, Gemini, Grok and Claude). This file is only the site's DOM selectors and flow; the envelope spec and parser are shared.",
+  "notes": "rev 1 (v0.1.13). PARTLY VERIFIED: the composer (textarea aria-label 'Ask Grok anything', hidden input[type=file][multiple], attach button data-testid=attach-button, send button data-testid=chat-submit, Home page link) is from grok.com's public server-rendered HTML fetched 2026-11-25; a signed-in session may render a tiptap/ProseMirror editor instead, which the prompt list also covers. Reply bubbles, stop button, code blocks, attachment previews and generated-file chips are from public knowledge of Grok's web DOM and are UNVERIFIED. Every selector can be overridden by publishing a new revision of this file. rev 2 (v0.1.17): Returned files use the shared DWX-FILE envelope from the Suggest an edit prompt (the same format for ChatGPT, Gemini, Grok and Claude). This file is only the site's DOM selectors and flow; the envelope spec and parser are shared. rev 3 (v0.1.18): generated files and pictures are also read from any link in the latest reply that ends in a file name (including /workspace/artifacts/... links, which are not real URLs and are matched by name) and from generated images (generic name such as image.jpg paired with the name the reply gives it). Added generated-image and artifact selectors and x.ai hosts. The envelope spec and parser stay shared.",
   "match": {
     "hosts": [
       "grok.com"
@@ -193,7 +193,9 @@
     "files": {
       "allowedHosts": [
         "assets.grok.com",
-        "grok.com"
+        "grok.com",
+        "x.ai",
+        "imagine-public.x.ai"
       ],
       "links": [
         {
@@ -230,7 +232,12 @@
           "[class*='download-chip' i]",
           "a[download]",
           "a[href^='blob:']",
-          "a[href*='assets.grok.com']"
+          "a[href*='assets.grok.com']",
+          "[data-testid*='generated' i] img",
+          "[data-testid*='image' i] a[download]",
+          "a[href*='/artifacts/']",
+          "a[href*='/workspace/']",
+          "figure img"
         ],
         "textNames": true,
         "climb": 4,
@@ -247,7 +254,9 @@
         ],
         "allowedHosts": [
           "assets.grok.com",
-          "grok.com"
+          "grok.com",
+          "x.ai",
+          "imagine-public.x.ai"
         ],
         "tagText": "\\[file-tag:\\s*[^\\]]{1,120}\\]",
         "timeoutMs": 25000,
@@ -329,7 +338,7 @@
   },
   "integrity": {
     "alg": "sha256",
-    "hash": "13015eb9bacc29661a7557636556fb1c36ce18be02ea6f9ac9178ddfb57c0fb9",
+    "hash": "b51672ad1c885f51b2a1cb64cb489bc29d469ca048bf13ee33a42583148da215",
     "sig": "",
     "keyId": ""
   }

@@ -4,7 +4,8 @@
  * survive Markdown rendering and copy (HTML comments vanish from textContent; heading prefixes
  * can be eaten by Markdown). This parses the reconstructed reply text first, validates length
  * and md5, and checks the manifest against the blocks. encoding=chip matches a download chip
- * by exact file name. */
+ * by file name (v0.1.18: also by an alias name or, for the only unclaimed file of that type, by path); a chip's
+ * bytes and md5 come from the file itself, so what the AI declares for them is advisory. */
 (function (root, factory) {
   var api = factory();
   if (typeof module === 'object' && module.exports) module.exports = api;
@@ -93,7 +94,13 @@
     var s = String(text == null ? '' : text).replace(/^\uFEFF/, '');
     var trimmed = s.replace(/^\s+/, '').replace(/\s+$/, '');
     var m = /^```[^\n]*\n([\s\S]*?)\n?```$/.exec(trimmed);
-    return m ? m[1] : s;
+    if (m) return m[1];
+    // v0.1.18: a rendered code block can leave its header text (the language, "Copy code") around the fence in the reply
+    // text, so the fence is not the first thing in the body. Take the one fenced block when only short header words
+    // surround it (not a file that merely contains a fence).
+    var h = /^([^`\n]{0,40}(?:\n[^`\n]{0,40}){0,2})\n```[^\n]*\n([\s\S]*?)\n?```[ \t]*((?:\n?[^`\n]{0,40}){0,2})$/.exec(trimmed);
+    if (h && /^[\sA-Za-z0-9+#._:-]*$/.test(h[1]) && /^[\sA-Za-z0-9+#._:-]*$/.test(h[3])) return h[2];
+    return s;
   }
 
   // Markdown fences often add or drop a trailing newline. Prefer the candidate that
@@ -137,15 +144,45 @@
     return btoa(s);
   }
 
-  function findChip(assets, name) {
-    var want = String(name || '').trim(), i, a, hit = null;
-    if (!want || !Array.isArray(assets)) return null;
-    for (i = 0; i < assets.length; i++) {
-      a = assets[i];
-      if (a && a.name === want) return a;
-      if (!hit && a && String(a.name || '').toLowerCase() === want.toLowerCase()) hit = a;
+  function chipNames(a) {
+    var out = [];
+    if (a && a.name) out.push(String(a.name));
+    if (a && Array.isArray(a.aliases)) a.aliases.forEach(function (x) { if (x) out.push(String(x)); });
+    return out;
+  }
+  function baseOf(p) { return String(p || '').split('?')[0].split('#')[0].split('/').pop().split('\\').pop(); }
+  function extOfName(n) { var m = /\.([A-Za-z0-9]{1,5})$/.exec(String(n || '')); var e = m ? m[1].toLowerCase() : ''; return e === 'jpeg' ? 'jpg' : e; }
+  // v0.1.18: a chip is found by the exact name on the line, then by any name the chip is also known by (a generated picture
+  // is often shown as image.jpg while the reply links the name it wants), then by the base name of the file's path, and
+  // last as the only still-unclaimed attachment of the file's type. `used` holds the names already given to another file.
+  function findChip(assets, name, path, used) {
+    var want = String(name || '').trim(), i, a, n, hit = null, lw = want.toLowerCase();
+    used = used || {};
+    if (!Array.isArray(assets)) return null;
+    function free(x) { return x && !used[x.name]; }
+    function pass(match) {
+      for (var i2 = 0; i2 < assets.length; i2++) {
+        var x = assets[i2];
+        if (!x || typeof x.b64 !== 'string') continue;
+        if (chipNames(x).some(match)) return x;
+      }
+      return null;
     }
-    return hit;
+    if (want) {
+      hit = pass(function (n2) { return n2 === want; }) || pass(function (n2) { return n2.toLowerCase() === lw; });
+      if (hit) return hit;
+    }
+    var pb = baseOf(path).toLowerCase();
+    if (pb) {
+      hit = pass(function (n2) { return n2.toLowerCase() === pb; });
+      if (hit) return hit;
+    }
+    var pe = extOfName(path || want);
+    if (pe) {
+      var same = assets.filter(function (x) { return x && typeof x.b64 === 'string' && free(x) && extOfName(x.name) === pe; });
+      if (same.length === 1) return same[0];
+    }
+    return null;
   }
 
   function issue(list, code, path, detail) {
@@ -171,20 +208,27 @@
     };
   }
 
-  function resolveContent(file, raw, assets, issues) {
+  function resolveContent(file, raw, assets, issues, used) {
+    used = used || {};
     var enc = file.encoding;
     if (!ENCODINGS[enc]) { issue(issues, 'unknown_encoding', file.path, enc); file.ok = false; return; }
     if (enc === 'chip') {
-      var name = String(raw || '').trim().split(/\s+/)[0];
+      var name = String(raw || '').trim().split(/\s+/)[0].replace(/^[`'"*\[(]+|[`'"*\])]+$/g, '');
       file.chip = name;
-      var chip = findChip(assets, name);
-      if (!chip || typeof chip.b64 !== 'string') { issue(issues, 'chip_missing', file.path, name || '(empty)'); file.ok = false; return; }
+      var chip = findChip(assets, name, file.path, used);
+      if (!chip) {
+        var have = (Array.isArray(assets) ? assets : []).map(function (x) { return x && x.name; }).filter(Boolean).slice(0, 6).join(', ');
+        issue(issues, 'chip_missing', file.path, (name || '(empty)') + (have ? ' (attachments read from the reply: ' + have + ')' : ' (no attachment could be read from the reply)'));
+        file.ok = false; return;
+      }
+      used[chip.name] = 1;
       var decoded = b64Decode(chip.b64);
       if (!decoded) { issue(issues, 'invalid_base64', file.path, name); file.ok = false; return; }
       file.bytes = decoded.length;
       file.md5 = md5hex(decoded);
       file.b64 = chip.b64.replace(/\s+/g, '');
       file.type = file.type || chip.mime || '';
+      file.chipName = chip.name;
       return;
     }
     if (enc === 'base64') {
@@ -204,6 +248,7 @@
   }
 
   function checkSums(file, issues) {
+    if (file.encoding === 'chip') { if (file.bytes > MAX_FILE) { issue(issues, 'too_large', file.path); file.ok = false; } return; }   // v0.1.18: the editor measured the file itself
     if (file.bytesAttr != null && file.bytes != null && file.bytesAttr !== file.bytes) {
       issue(issues, 'length_mismatch', file.path, 'declared ' + file.bytesAttr + ', actual ' + file.bytes);
       file.ok = false;
@@ -250,7 +295,7 @@
     if (!found) return result;
 
     var lines = raw.replace(/\r\n/g, '\n').split('\n');
-    var i = 0, total = 0, used = {};
+    var i = 0, total = 0, used = {}, usedChips = {};
     while (i < lines.length && files.length < MAX_FILES) {
       var t = lines[i].trim();
       if (t.indexOf(BEGIN) === 0) {
@@ -277,7 +322,7 @@
           file.ok = false;
         }
         var rawBody = lines.slice(i + 1, endAt).join('\n');
-        resolveContent(file, rawBody, assets, issues);
+        resolveContent(file, rawBody, assets, issues, usedChips);
         if (file.ok && file.bytes != null) {
           if (total + file.bytes > MAX_TOTAL) { issue(issues, 'too_large', file.path, 'total'); file.ok = false; }
           else total += file.bytes;
@@ -309,6 +354,7 @@
         manifest.forEach(function (m) {
           var f = inFiles[m.path];
           if (!f) { issue(issues, 'manifest_mismatch', m.path, 'listed in the manifest but no file block'); return; }
+          if (f.encoding === 'chip') return;                                     // v0.1.18: a chip's size and md5 are measured, not declared
           if (m.bytes != null && f.bytes != null && m.bytes !== f.bytes) issue(issues, 'manifest_mismatch', m.path, 'bytes');
           if (m.md5 && f.md5 && m.md5 !== f.md5) issue(issues, 'manifest_mismatch', m.path, 'md5');
           if (m.type && f.type && m.type !== f.type) issue(issues, 'manifest_mismatch', m.path, 'type');
@@ -380,7 +426,7 @@
       'Then the complete file:',
       '- encoding="text": the complete file text. You may wrap it in one markdown code fence; the editor removes that fence.',
       '- encoding="base64": the complete file as raw base64 only (no data: prefix), for pictures, PDFs and other binary files you cannot return as text.',
-      '- encoding="chip": one line with the exact file name of a downloadable attachment you also provided (for example beach-1600.webp).',
+      '- encoding="chip": for a picture or other binary file you made or edited and cannot paste as text or base64 (an image you generated, for example), attach it to your reply as a downloadable file or image and put one line here with the attachment\'s exact file name (for example how-it-works-bg.jpg). Still write the block, with the exact path where the page will use it. For a chip you cannot know the size or md5, so write bytes="-" and md5="-" (the editor measures the file itself). Do not tell the user to save the file by hand and do not name a path in prose instead of writing the block.',
       '',
       'Then:',
       '',
@@ -392,7 +438,7 @@
       'path="/exact/path" type="mime/type" bytes="N" md5="32-character-lowercase-hex"',
       MAN_END,
       '',
-      'bytes is the UTF-8 byte length of the file itself (for base64 or chip, the decoded file size). md5 is the MD5 of those same file bytes, as 32 lowercase hex characters. Use the same file names and paths as the attached sources. Return only files that must change, each as a COMPLETE file (not a diff or a fragment). A download link or chip alone is not enough unless that file also has an encoding="chip" block that names it exactly. HTML pages must be a complete document, starting with <!DOCTYPE html> (or <html>) and ending with </html>.',
+      'bytes is the UTF-8 byte length of the file itself (for base64, the decoded file size). md5 is the MD5 of those same file bytes, as 32 lowercase hex characters. (Only for encoding="chip" use bytes="-" and md5="-".) Use the same file names and paths as the attached sources. Return only files that must change, each as a COMPLETE file (not a diff or a fragment). A download link, chip or image alone is not enough: every file, including every picture or binary file the page uses, needs its own block, and a file you attach needs an encoding="chip" block that names it exactly. HTML pages must be a complete document, starting with <!DOCTYPE html> (or <html>) and ending with </html>.',
       '',
       'Example:',
       '',

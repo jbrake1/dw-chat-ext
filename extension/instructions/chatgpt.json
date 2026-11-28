@@ -1,14 +1,14 @@
 {
   "schemaVersion": 1,
   "site": "chatgpt",
-  "revision": 3,
-  "version": "2026.11.28-3",
+  "revision": 4,
+  "version": "2026.11.29-4",
   "minExtVersion": "0.1.0",
   "verified": true,
-  "notes": "VERIFIED 2026-11-22 against the real signed-in chatgpt.com (Chrome for Testing 159, desktop layout, new-chat page, existing and new threads). Verified: composer, attach (hidden file inputs + Remove chip), send button (type=submit aria-label Send; only exists once the composer has content), stop button (aria-label Stop; sending then stopping mid-stream flips the turn to cancelled), assistant message (h4[data-conversation-role=assistant] parent; no data-message-author-role or conversation-turn testids any more), reply text ([data-markdown-copy=contents], grows while streaming), code blocks, completion (Stop gone; data-talvt-turn-state on the turn goes in_progress then complete or cancelled). Not extractable with the current interpreter: file downloads are span[role=link] widgets plus a 'Download file' button, with no href; generated images are blob: URLs. Old selectors are kept as fallbacks. rev 3 (v0.1.17): Returned files use the shared DWX-FILE envelope from the Suggest an edit prompt (the same format for ChatGPT, Gemini, Grok and Claude). This file is only the site's DOM selectors and flow; the envelope spec and parser are shared.",
+  "notes": "VERIFIED 2026-11-22 against the real signed-in chatgpt.com (Chrome for Testing 159, desktop layout, new-chat page, existing and new threads). Verified: composer, attach (hidden file inputs + Remove chip), send button (type=submit aria-label Send; only exists once the composer has content), stop button (aria-label Stop; sending then stopping mid-stream flips the turn to cancelled), assistant message (h4[data-conversation-role=assistant] parent; no data-message-author-role or conversation-turn testids any more), reply text ([data-markdown-copy=contents], grows while streaming), code blocks, completion (Stop gone; data-talvt-turn-state on the turn goes in_progress then complete or cancelled). Not extractable with the current interpreter: file downloads are span[role=link] widgets plus a 'Download file' button, with no href; generated images are blob: URLs. Old selectors are kept as fallbacks. rev 3 (v0.1.17): Returned files use the shared DWX-FILE envelope from the Suggest an edit prompt (the same format for ChatGPT, Gemini, Grok and Claude). This file is only the site's DOM selectors and flow; the envelope spec and parser are shared. rev 4 (v0.1.18): reads generated files and images (sandbox: links, /backend-api/ links, generated images) from the latest reply like the other providers: fetches a link read-only, or clicks the chip's own download link once to catch the file (never a guard-blocked control). UNVERIFIED against the live DOM; the selectors can be replaced by a new revision.",
   "integrity": {
     "alg": "sha256",
-    "hash": "939a7ece5274df65c39ac73e5aa2b026e4ce115dd98787578e3c4e494ee8d3c0",
+    "hash": "e663f81a5cfc1eb27d48ac67a183a5a40009d1799e2dcd940fb257d0f5222a84",
     "sig": "",
     "keyId": ""
   },
@@ -146,7 +146,42 @@
             "img[alt^='Generated image' i]"
           ]
         }
-      ]
+      ],
+      "generated": {
+        "useHook": true,
+        "selectors": [
+          "a[href^='sandbox:']",
+          "a[href*='/backend-api/']",
+          "a[download]",
+          "[data-testid*='file' i] a",
+          "[class*='file-chip' i]",
+          "img[alt^='Generated image' i]",
+          "img[src*='oaiusercontent.com']"
+        ],
+        "textNames": true,
+        "climb": 4,
+        "downloadSelectors": [
+          "a[download]",
+          "button[aria-label*='download' i]",
+          "a[aria-label*='download' i]",
+          "[role='button'][aria-label*='download' i]",
+          "[data-testid*='download' i]",
+          {
+            "css": "button, [role='button'], a",
+            "textMatches": "^\\s*(download|save)( file| image)?\\s*$"
+          },
+          "a[href^='sandbox:']"
+        ],
+        "allowedHosts": [
+          "files.oaiusercontent.com",
+          "oaiusercontent.com",
+          "chatgpt.com"
+        ],
+        "tagText": "\\[file-tag:\\s*[^\\]]{1,120}\\]",
+        "timeoutMs": 25000,
+        "fetchMs": 12000,
+        "captureMs": 8000
+      }
     },
     "errors": [
       {
