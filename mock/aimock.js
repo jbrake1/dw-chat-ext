@@ -85,6 +85,56 @@
       var fp = document.createElement('p'); fp.textContent = 'I added a generated photo. The webp source is a fallback candidate.'; md.appendChild(fp);
       return;
     }
+    // v0.1.17: shared DWX-FILE envelope, same markers as Gemini (and the prompt).
+    var ENV_HTML = '<!doctype html>\n<html><body><h1>Family owned since 1998</h1></body></html>\n';
+    var ENV_CSS = 'h1{color:#1f4d2b}\n';
+    var ENV_HTML_MD5 = '9c0ef8f784ddcfb1b9b753376a1eec17', ENV_HTML_BYTES = '75';
+    var ENV_CSS_MD5 = 'af80888b4674106e276a597f78fc53e0', ENV_CSS_BYTES = '18';
+    var ptxt = function (s) { var p = document.createElement('p'); p.textContent = s; md.appendChild(p); };
+    var begin = function (path, type, bytes, md5) {
+      return 'DWX-FILE-BEGIN path="' + path + '" type="' + type + '" bytes="' + bytes + '" md5="' + md5 + '" encoding="text"';
+    };
+    var reply = q.get('reply') || '';
+    if (reply === 'envelope' || reply === 'envelope-trunc' || reply === 'envelope-mismatch' || reply === 'envelope-mixed') {
+      if (reply === 'envelope') {
+        ptxt(begin('/index.html', 'text/html', ENV_HTML_BYTES, ENV_HTML_MD5));
+        md.appendChild(M.codeBlock('html', ENV_HTML));
+        ptxt('DWX-FILE-END path="/index.html"');
+        ptxt(begin('/css/site.css', 'text/css', ENV_CSS_BYTES, ENV_CSS_MD5));
+        md.appendChild(M.codeBlock('css', ENV_CSS));
+        ptxt('DWX-FILE-END path="/css/site.css"');
+        ptxt('DWX-MANIFEST');
+        ptxt('path="/index.html" type="text/html" bytes="' + ENV_HTML_BYTES + '" md5="' + ENV_HTML_MD5 + '"');
+        ptxt('path="/css/site.css" type="text/css" bytes="' + ENV_CSS_BYTES + '" md5="' + ENV_CSS_MD5 + '"');
+        ptxt('DWX-MANIFEST-END');
+        ptxt('That is all.');
+        return;
+      }
+      if (reply === 'envelope-trunc') {
+        ptxt(begin('/index.html', 'text/html', ENV_HTML_BYTES, ENV_HTML_MD5));
+        md.appendChild(M.codeBlock('html', ENV_HTML));
+        ptxt('I was cut off before the end marker.');
+        return;
+      }
+      if (reply === 'envelope-mismatch') {
+        ptxt(begin('/index.html', 'text/html', '1', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'));
+        md.appendChild(M.codeBlock('html', ENV_HTML));
+        ptxt('DWX-FILE-END path="/index.html"');
+        ptxt('DWX-MANIFEST');
+        ptxt('path="/index.html" type="text/html" bytes="1" md5="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"');
+        ptxt('DWX-MANIFEST-END');
+        return;
+      }
+      ptxt(begin('/css/site.css', 'text/css', ENV_CSS_BYTES, ENV_CSS_MD5));
+      md.appendChild(M.codeBlock('css', ENV_CSS));
+      ptxt('DWX-FILE-END path="/css/site.css"');
+      ptxt('DWX-MANIFEST');
+      ptxt('path="/css/site.css" type="text/css" bytes="' + ENV_CSS_BYTES + '" md5="' + ENV_CSS_MD5 + '"');
+      ptxt('DWX-MANIFEST-END');
+      add(md, '/editor.html', 'html', ENV_HTML);
+      ptxt('That is all.');
+      return;
+    }
     add(md, '/index.html', 'html', '<!doctype html>\n<html><body><h1>Family owned since 1998</h1></body></html>\n');
     add(md, '/css/site.css', 'css', 'h1{color:#1f4d2b}\n');
     var tail = document.createElement('p'); tail.textContent = 'That is all.'; md.appendChild(tail);

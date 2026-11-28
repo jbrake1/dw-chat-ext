@@ -9,8 +9,10 @@ const { bundled, mockChat } = require('./helpers.js');
 const src = fs.readFileSync((fs.existsSync(path.join(__dirname, '../server/markup/markup.js')) ? path.join(__dirname, '../server/markup/markup.js') : path.join(__dirname, '../mock/markup.js')), 'utf8');
 const grab = (name) => { const m = new RegExp('function ' + name + '\\([^)]*\\) \\{[\\s\\S]*?\\n  \\}').exec(src); assert.ok(m, name); return m[0]; };
 const grabVar = (name) => { const m = new RegExp('var ' + name + ' = [^\\n]*;').exec(src); assert.ok(m, name); return m[0]; };
-const M = new Function('location', 'XT', 'brand', 'ui', 'el', [grabVar('XT_LIM'), grabVar('XT_MIME'), grabVar('XT_SAVE_TYPES'), grabVar('XT_LANG'), grabVar('XT_BLOCKED'), grabVar('XT_IMG_MIME'), 'var XT_ATT = [], XT_ATT_SEQ = 0;',
-  grab('xtExt'), grab('xtBase'), grab('xtHtmlFrom'), grab('xtKind'), grab('xtDecodeText'), grab('xtMatchBlock'), grab('xtUpdatesFrom'), grab('xtCap'), grab('xtNamed'), grab('xtProse'), grab('xtAsIs'),
+const envBlock = (src.match(/\/\/ <dwx-envelope-start>[\s\S]*?\/\/ <dwx-envelope-end>/) || [''])[0];
+assert.ok(envBlock, 'markup.js is missing the shared envelope parser block');
+const M = new Function('location', 'XT', 'brand', 'ui', 'el', [envBlock, grabVar('XT_LIM'), grabVar('XT_MIME'), grabVar('XT_SAVE_TYPES'), grabVar('XT_LANG'), grabVar('XT_BLOCKED'), grabVar('XT_IMG_MIME'), 'var XT_ATT = [], XT_ATT_SEQ = 0;',
+  grab('xtExt'), grab('xtBase'), grab('xtHtmlFrom'), grab('xtKind'), grab('xtDecodeText'), grab('xtB64Text'), grab('xtEnvelopeOf'), grab('xtEnvelopeDest'), grab('xtMatchBlock'), grab('xtUpdatesFrom'), grab('xtCap'), grab('xtNamed'), grab('xtProse'), grab('xtAsIs'),
   grab('xtPagePath'), 'var XT_DRAFT_ATT_MAX = 1500000, XS_STORE = {}; function xsDel(k) { delete XS_STORE[k]; } function xsSetJson(k, v) { XS_STORE[k] = JSON.stringify(v); } function xsDraftSoon() {} function xtToDataUrl() { return Promise.reject(new Error("test")); }', grab('xtLooseSave'), grab('xtRemember'), grab('xtAttName'), grab('xtAttPath'), grab('xtAttAddOne'), grab('xtAttCheck'), grab('xtAttRender'),
   'function xtKB(n) { return n + " B"; }',
   'return { xtAttName, xtAttPath, xtAttAddOne, xtAttCheck, xtNamed, xtProse, xtAsIs, xtUpdatesFrom, xtRemember, att: () => XT_ATT, set: (v) => { XT_ATT = v; } };'].join('\n'))
@@ -101,12 +103,12 @@ test('prompt: each attached file is listed with its intended path, and the reply
   assert.match(t, /- new-logo\.png: a file I am adding, to be put on the site at \/images\/new-logo\.png \(image\/png/);
   assert.match(t, /- brief\.pdf: a file I uploaded for you to look at, not for the site \(application\/pdf/);
   assert.match(t, /- index\.html: current source of \/index\.html/);
-  assert.match(t, /write a line "File: \/images\/new-logo\.png"/);
-  assert.match(t, /for a picture, PDF or other binary file that line is all that is needed/);
-  assert.match(t, /example "File: \/index\.html"/);
+  assert.match(t, /include it in the file envelope below at path "\/images\/new-logo\.png"/);
+  assert.match(t, /encoding="chip"/);
+  assert.match(t, /using its path, for example "\/index\.html"/);
   // only attached files: no page-file instructions
   const only = P.filesPrompt(P.sanitizePageFiles([att('a.css', '/css/a.css', 'a{}', 'text/css')], []).files, [], 'markup.jpg');
-  assert.doesNotMatch(only, /current source of/); assert.match(only, /File: \/css\/a\.css/);
+  assert.doesNotMatch(only, /current source of/); assert.match(only, /file envelope below at path "\/css\/a\.css"/);
   // page files only: unchanged from v0.1.4
   assert.doesNotMatch(P.filesPrompt(P.sanitizePageFiles([pg('index.html', '/index.html', '<html></html>', 'text/html')], []).files, [], 'markup.jpg'), /a file I am adding/);
 });

@@ -1,14 +1,14 @@
 {
   "schemaVersion": 1,
   "site": "chatgpt",
-  "revision": 2,
-  "version": "2026.11.22-1",
+  "revision": 3,
+  "version": "2026.11.28-3",
   "minExtVersion": "0.1.0",
   "verified": true,
-  "notes": "VERIFIED 2026-11-22 against the real signed-in chatgpt.com (Chrome for Testing 159, desktop layout, new-chat page, existing and new threads). Verified: composer, attach (hidden file inputs + Remove chip), send button (type=submit aria-label Send; only exists once the composer has content), stop button (aria-label Stop; sending then stopping mid-stream flips the turn to cancelled), assistant message (h4[data-conversation-role=assistant] parent; no data-message-author-role or conversation-turn testids any more), reply text ([data-markdown-copy=contents], grows while streaming), code blocks, completion (Stop gone; data-talvt-turn-state on the turn goes in_progress then complete or cancelled). Not extractable with the current interpreter: file downloads are span[role=link] widgets plus a 'Download file' button, with no href; generated images are blob: URLs. Old selectors are kept as fallbacks.",
+  "notes": "VERIFIED 2026-11-22 against the real signed-in chatgpt.com (Chrome for Testing 159, desktop layout, new-chat page, existing and new threads). Verified: composer, attach (hidden file inputs + Remove chip), send button (type=submit aria-label Send; only exists once the composer has content), stop button (aria-label Stop; sending then stopping mid-stream flips the turn to cancelled), assistant message (h4[data-conversation-role=assistant] parent; no data-message-author-role or conversation-turn testids any more), reply text ([data-markdown-copy=contents], grows while streaming), code blocks, completion (Stop gone; data-talvt-turn-state on the turn goes in_progress then complete or cancelled). Not extractable with the current interpreter: file downloads are span[role=link] widgets plus a 'Download file' button, with no href; generated images are blob: URLs. Old selectors are kept as fallbacks. rev 3 (v0.1.17): Returned files use the shared DWX-FILE envelope from the Suggest an edit prompt (the same format for ChatGPT, Gemini, Grok and Claude). This file is only the site's DOM selectors and flow; the envelope spec and parser are shared.",
   "integrity": {
     "alg": "sha256",
-    "hash": "cdd128d6003fc5a8d2c80a6491774696c14a8478138a8e38b6e8d4ad817c8bca",
+    "hash": "939a7ece5274df65c39ac73e5aa2b026e4ce115dd98787578e3c4e494ee8d3c0",
     "sig": "",
     "keyId": ""
   },

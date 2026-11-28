@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.1.17 — 2026-11-28
+
+- **A single, checkable file envelope for every AI.** Suggest an edit now asks ChatGPT, Gemini, Grok and Claude — in the same words — to return every file in a fixed `DWX-FILE-BEGIN` / `DWX-FILE-END` block plus a `DWX-MANIFEST`. The markers are plain text so they survive Markdown rendering and copy. Each block names the path, type, byte length and md5; text can sit in one markdown fence, binary files can be raw base64, and a download chip can be named with `encoding="chip"`. One shared parser/validator (in the extension and in the editor) reads the envelope first, checks length, md5 and the manifest, and keeps the older `File:` / download-chip heuristics as a fallback. There is no per-provider format and no per-provider prompt suffix.
+- If a file is missing, truncated, or does not match, the preview panel lists it in amber and **Ask AI to resend in format** sends a follow-up in the same chat that restates the shared format. It does not start a new chat, and it never deletes, renames or shares one.
+
+
 ## v0.1.16 — 2026-11-27
 
 - **Always-visible Recover reply button.** v0.1.15 put Recover reply from chat URL in the chat header and as a small link in the first-send note box, and opened a form after a stream timeout — but those were easy to miss, and the header only appeared after the chat panel was already open. v0.1.16 adds a clearly labeled **Recover reply** button to the main Suggest an edit toolbar, visible from the first open, with no session, pairing or timeout required. Clicking it opens the paste-URL form immediately. If no AI tab is paired yet, the form tells you to open a Gemini (or ChatGPT, Grok or Claude) tab and click Pair this tab, then continues so you can paste the link and Recover. The note box control is now a full-width button, and the chat-header control remounts correctly if the chat panel was closed.

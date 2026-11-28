@@ -134,7 +134,8 @@ function publicLast(rec) {
     jobId: rec.jobId, pageUrl: rec.pageUrl || '', path: rec.pagePath || '',
     status: rec.status || '', state: rec.status === 'complete' ? 'done' : rec.status,
     text: rec.text || '', files: rec.files || [], blocks: rec.blocks || [], steps: rec.steps || [],
-    note: rec.note || '', ai: rec.provider || rec.ai || '', error: rec.error || null, running: running, conversation: !!rec.convUrl
+    note: rec.note || '', ai: rec.provider || rec.ai || '', error: rec.error || null, running: running, conversation: !!rec.convUrl,
+    assets: rec.assets || [], assetsMissed: rec.assetsMissed || null, envelope: rec.envelope || null
   };
 }
 function samePage(rec, path, pageUrl) {
@@ -602,9 +603,9 @@ async function onGptEvent(sender, msg) {
       const recov = await recoverFromJob(job);
       if (recov && recov.ok) {
         dl('gpt', { kind: 'recovered', job: job.id, after: evt.code });
-        const done = { kind: 'done', status: 'complete', text: recov.text, files: recov.files, blocks: recov.blocks, assets: recov.assets, assetsMissed: recov.assetsMissed, recovered: true, after: evt.code };
+        const done = { kind: 'done', status: 'complete', text: recov.text, files: recov.files, blocks: recov.blocks, assets: recov.assets, assetsMissed: recov.assetsMissed, envelope: recov.envelope, recovered: true, after: evt.code };
         await rememberConversation(job);
-        putLast(job.dwTabId, { sid: job.sid, jobId: job.id, pageUrl: job.pageUrl, pagePath: job.pagePath, status: 'complete', text: recov.text, files: recov.files, blocks: recov.blocks, assets: recov.assets, provider: job.siteId, via: 'rescan' });
+        putLast(job.dwTabId, { sid: job.sid, jobId: job.id, pageUrl: job.pageUrl, pagePath: job.pagePath, status: 'complete', text: recov.text, files: recov.files, blocks: recov.blocks, assets: recov.assets, envelope: recov.envelope, provider: job.siteId, via: 'rescan' });
         await tell(job.dwTabId, { type: 'sw:event', sid: job.sid, jobId: job.id, event: done });
         await finishJob(job.id);
         return { ok: true };
@@ -617,7 +618,7 @@ async function onGptEvent(sender, msg) {
   if (evt.kind === 'step' && evt.step === 'send') delete payloads[job.id];
   if (evt.kind === 'chunk') putLast(job.dwTabId, { sid: job.sid, jobId: job.id, pageUrl: job.pageUrl, pagePath: job.pagePath, status: 'streaming', text: evt.text || '', files: evt.files || [] });
   if (evt.kind === 'done') await rememberConversation(job);
-  if (evt.kind === 'done') putLast(job.dwTabId, { sid: job.sid, jobId: job.id, pageUrl: job.pageUrl, pagePath: job.pagePath, status: evt.status === 'stopped' ? 'stopped' : 'complete', text: evt.text || '', files: evt.files || [], blocks: evt.blocks || [] });
+  if (evt.kind === 'done') putLast(job.dwTabId, { sid: job.sid, jobId: job.id, pageUrl: job.pageUrl, pagePath: job.pagePath, status: evt.status === 'stopped' ? 'stopped' : 'complete', text: evt.text || '', files: evt.files || [], blocks: evt.blocks || [], assets: evt.assets || [], assetsMissed: evt.assetsMissed || null, envelope: evt.envelope || null });
   if (evt.kind === 'step') {
     const rec0 = lastOf(job.dwTabId); const rec = rec0 && rec0.jobId === job.id ? rec0 : {};
     putLast(job.dwTabId, { sid: job.sid, jobId: job.id, pageUrl: job.pageUrl, pagePath: job.pagePath, steps: (rec.steps || []).concat({ name: evt.step, ok: evt.ok !== false }).slice(-40) });
@@ -791,8 +792,8 @@ async function harvestFromTab(tabId, siteId, opts) {
   try {
     await ensureGptInjected(tabId);
     const r = await withTimeout(chrome.tabs.sendMessage(tabId, { type: 'gpt:peek', instr: inst.instr, assets: opts.assets !== false }), opts.timeout || 25000, 'peek_timeout');
-    if (!r || !r.ok || !(r.text || (r.blocks && r.blocks.length) || (r.assets && r.assets.length))) return { ok: false, code: 'no_reply' };
-    return { ok: true, text: r.text || '', files: r.files || [], blocks: r.blocks || [], assets: r.assets || [], assetsMissed: r.assetsMissed || null };
+    if (!r || !r.ok || !(r.text || (r.blocks && r.blocks.length) || (r.assets && r.assets.length) || (r.envelope && r.envelope.found))) return { ok: false, code: 'no_reply' };
+    return { ok: true, text: r.text || '', files: r.files || [], blocks: r.blocks || [], assets: r.assets || [], assetsMissed: r.assetsMissed || null, envelope: r.envelope || null };
   } catch (e) {
     return { ok: false, code: (e && e.code) || 'chat_tab_unreachable' };
   }
@@ -807,7 +808,7 @@ async function peekPair(dwTabId, rec, x, opts) {
     if (!r.ok) return rec || null;
     putLast(dwTabId, Object.assign({}, rec || {}, {
       status: running ? ((rec && rec.status) || 'streaming') : 'complete',
-      text: r.text, files: r.files, blocks: r.blocks, assets: r.assets, assetsMissed: r.assetsMissed,
+      text: r.text, files: r.files, blocks: r.blocks, assets: r.assets, assetsMissed: r.assetsMissed, envelope: r.envelope,
       provider: (rec && rec.provider) || pr.siteId, via: 'peek'
     }));
     return lastOf(dwTabId);
@@ -903,9 +904,9 @@ async function handleRecover(sender, msg) {
   }
   if (!last.ok) return last;
   x.conv = { siteId: providerId, url: canon.url, t: Date.now() };
-  putLast(tid, { sid: x.sid, status: 'complete', text: last.text, files: last.files, blocks: last.blocks, assets: last.assets, assetsMissed: last.assetsMissed, provider: providerId, convUrl: canon.url, via: 'recover' });
+  putLast(tid, { sid: x.sid, status: 'complete', text: last.text, files: last.files, blocks: last.blocks, assets: last.assets, assetsMissed: last.assetsMissed, envelope: last.envelope, provider: providerId, convUrl: canon.url, via: 'recover' });
   await persist();
-  await tell(tid, { type: 'sw:event', sid: x.sid, jobId: 'recover', event: { kind: 'done', status: 'complete', text: last.text, files: last.files, blocks: last.blocks, assets: last.assets, assetsMissed: last.assetsMissed, recovered: true } });
+  await tell(tid, { type: 'sw:event', sid: x.sid, jobId: 'recover', event: { kind: 'done', status: 'complete', text: last.text, files: last.files, blocks: last.blocks, assets: last.assets, assetsMissed: last.assetsMissed, envelope: last.envelope, recovered: true } });
   dl('recovered', { provider: providerId, how: tabR.how });
   return { ok: true, provider: providerId };
 }

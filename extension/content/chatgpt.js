@@ -50,7 +50,11 @@
           var st = DWX.readState(window, document, instr, baseline, null);
           var blocks = DWX.readBlocks(window, document, instr, baseline) || [];
           var base = { ok: !!(st && (st.text || (blocks && blocks.length))), text: (st && st.text) || '', files: (st && st.files) || [], blocks: blocks };
-          if (msg.assets === false || !DWX.collectAssets) { sendResponse(base); break; }
+          function withEnvelope(o, assets) {
+            try { if (DWX.parseEnvelope) o.envelope = DWX.parseEnvelope(o.text || '', assets || o.assets || []); } catch (e) {}
+            return o;
+          }
+          if (msg.assets === false || !DWX.collectAssets) { sendResponse(withEnvelope(base, [])); break; }
           var settled = false;
           var cap = ((instr.steps && instr.steps.files && instr.steps.files.generated && instr.steps.files.generated.timeoutMs) || 20000) + 2000;
           var finish = function (r) {
@@ -59,7 +63,7 @@
             base.assets = r.assets || [];
             if ((r.missed && r.missed.length) || r.tags) base.assetsMissed = { names: (r.missed || []).slice(0, 12).map(function (m) { return { name: String(m.name).slice(0, 120), why: String(m.why).slice(0, 20) }; }), tags: r.tags | 0 };
             if (base.assets.length) base.ok = true;
-            sendResponse(base);
+            sendResponse(withEnvelope(base, base.assets));
           };
           var tm = setTimeout(function () { finish(null); }, cap);
           DWX.collectAssets(window, document, instr, baseline, { ensureHook: function () { return chrome.runtime.sendMessage({ type: 'gpt:hook' }).catch(function () { return null; }); } }).then(function (r) { clearTimeout(tm); finish(r); }, function () { clearTimeout(tm); finish(null); });

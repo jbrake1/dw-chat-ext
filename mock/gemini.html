@@ -164,6 +164,73 @@
         var fp = document.createElement('p'); fp.textContent = 'I added a generated photo.'; md2.appendChild(fp);
         return;
       }
+      // v0.1.17: the shared DWX-FILE envelope (same markers every provider). Rendered as sibling
+      // paragraphs around a fence, which is how the prompt tells the model to write them.
+      var ENV_HTML = '<!doctype html>\n<html><body><h1>Family owned since 1998</h1></body></html>\n';
+      var ENV_CSS = 'h1{color:#1f4d2b}\n';
+      var ENV_HTML_MD5 = '9c0ef8f784ddcfb1b9b753376a1eec17', ENV_HTML_BYTES = '75';
+      var ENV_CSS_MD5 = 'af80888b4674106e276a597f78fc53e0', ENV_CSS_BYTES = '18';
+      var ptxt = function (md, s) { var p = document.createElement('p'); p.textContent = s; md.appendChild(p); };
+      var envBegin = function (path, type, bytes, md5, enc) {
+        return 'DWX-FILE-BEGIN path="' + path + '" type="' + type + '" bytes="' + bytes + '" md5="' + md5 + '" encoding="' + (enc || 'text') + '"';
+      };
+      var envFile = function (md, path, lang, body, type, bytes, md5, opts) {
+        opts = opts || {};
+        ptxt(md, envBegin(path, type, opts.bytes || bytes, opts.md5 || md5, 'text'));
+        if (!opts.noFence) add(path, lang, body);  // add() also writes a File: label; for envelope-only, use pre only
+        if (opts.end !== false) ptxt(md, 'DWX-FILE-END path="' + path + '"');
+      };
+      var envFence = function (md, lang, body) {
+        var cb = document.createElement('code-block');
+        cb.innerHTML = '<div class="code-block ng-star-inserted"><div class="code-block-decoration header-formatted gds-title-s"><span></span></div>' +
+          '<div class="formatted-code-block-internal-container"><div class="animated-opacity"><pre><code role="text" data-test-id="code-content" class="code-container formatted"></code></pre></div></div></div>';
+        cb.querySelector('.code-block-decoration span').textContent = lang;
+        cb.querySelector('code').textContent = body; md.appendChild(cb);
+      };
+      var envMan = function (md, rows, opts) {
+        opts = opts || {};
+        ptxt(md, 'DWX-MANIFEST');
+        (rows || []).forEach(function (r) { ptxt(md, 'path="' + r.path + '" type="' + r.type + '" bytes="' + r.bytes + '" md5="' + r.md5 + '"'); });
+        if (!opts.noEnd) ptxt(md, 'DWX-MANIFEST-END');
+      };
+      var reply = q.get('reply') || '';
+      if (reply === 'envelope' || reply === 'envelope-trunc' || reply === 'envelope-mismatch' || reply === 'envelope-mixed') {
+        if (reply === 'envelope') {
+          ptxt(md2, envBegin('/index.html', 'text/html', ENV_HTML_BYTES, ENV_HTML_MD5));
+          envFence(md2, 'HTML', ENV_HTML);
+          ptxt(md2, 'DWX-FILE-END path="/index.html"');
+          ptxt(md2, envBegin('/css/site.css', 'text/css', ENV_CSS_BYTES, ENV_CSS_MD5));
+          envFence(md2, 'CSS', ENV_CSS);
+          ptxt(md2, 'DWX-FILE-END path="/css/site.css"');
+          envMan(md2, [
+            { path: '/index.html', type: 'text/html', bytes: ENV_HTML_BYTES, md5: ENV_HTML_MD5 },
+            { path: '/css/site.css', type: 'text/css', bytes: ENV_CSS_BYTES, md5: ENV_CSS_MD5 }
+          ]);
+          ptxt(md2, 'That is all.');
+          return;
+        }
+        if (reply === 'envelope-trunc') {
+          ptxt(md2, envBegin('/index.html', 'text/html', ENV_HTML_BYTES, ENV_HTML_MD5));
+          envFence(md2, 'HTML', ENV_HTML);
+          ptxt(md2, 'I was cut off before the end marker.');
+          return;
+        }
+        if (reply === 'envelope-mismatch') {
+          ptxt(md2, envBegin('/index.html', 'text/html', '1', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'));
+          envFence(md2, 'HTML', ENV_HTML);
+          ptxt(md2, 'DWX-FILE-END path="/index.html"');
+          envMan(md2, [{ path: '/index.html', type: 'text/html', bytes: '1', md5: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' }]);
+          return;
+        }
+        // envelope-mixed: css in the shared envelope; the page HTML only as a File: heuristic block
+        ptxt(md2, envBegin('/css/site.css', 'text/css', ENV_CSS_BYTES, ENV_CSS_MD5));
+        envFence(md2, 'CSS', ENV_CSS);
+        ptxt(md2, 'DWX-FILE-END path="/css/site.css"');
+        envMan(md2, [{ path: '/css/site.css', type: 'text/css', bytes: ENV_CSS_BYTES, md5: ENV_CSS_MD5 }]);
+        add('/editor.html', 'HTML', ENV_HTML);
+        ptxt(md2, 'That is all.');
+        return;
+      }
       add('/index.html', 'HTML', '<!doctype html>\n<html><body><h1>Family owned since 1998</h1></body></html>\n');
       add('/css/site.css', 'CSS', 'h1{color:#1f4d2b}\n');
       var tail = document.createElement('p'); tail.textContent = 'That is all.'; md2.appendChild(tail);

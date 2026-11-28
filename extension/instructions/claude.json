@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "site": "claude",
-  "revision": 1,
-  "version": "2026.11.25-1",
+  "revision": 2,
+  "version": "2026.11.28-2",
   "minExtVersion": "0.1.13",
   "verified": false,
-  "notes": "rev 1 (v0.1.13). UNVERIFIED against a live signed-in claude.ai (claude.ai answers 403 to unauthenticated fetches, so nothing could be read live). Built from public knowledge of claude.ai's web DOM: ProseMirror prompt (aria-label 'Write your prompt to Claude'), hidden input[data-testid=file-upload], 'Send message' / 'Stop response' buttons, user turns [data-testid=user-message], assistant turns .font-claude-response inside [data-is-streaming], code blocks in pre, file cards for files Claude creates. Every selector can be overridden by publishing a new revision of this file.",
+  "notes": "rev 1 (v0.1.13). UNVERIFIED against a live signed-in claude.ai (claude.ai answers 403 to unauthenticated fetches, so nothing could be read live). Built from public knowledge of claude.ai's web DOM: ProseMirror prompt (aria-label 'Write your prompt to Claude'), hidden input[data-testid=file-upload], 'Send message' / 'Stop response' buttons, user turns [data-testid=user-message], assistant turns .font-claude-response inside [data-is-streaming], code blocks in pre, file cards for files Claude creates. Every selector can be overridden by publishing a new revision of this file. rev 2 (v0.1.17): Returned files use the shared DWX-FILE envelope from the Suggest an edit prompt (the same format for ChatGPT, Gemini, Grok and Claude). This file is only the site's DOM selectors and flow; the envelope spec and parser are shared.",
   "match": {
     "hosts": [
       "claude.ai"
@@ -319,7 +319,7 @@
   },
   "integrity": {
     "alg": "sha256",
-    "hash": "fef9bd963c56a4e1c1cb7bd2b3d5cf5f418758c815afa9c55ed9366b07550a49",
+    "hash": "c40ffb5a392fd4902f966aae9a97dc3ebc65ff0ee360c4dc37894fb27a23de29",
     "sig": "",
     "keyId": ""
   }

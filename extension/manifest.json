@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "DW Chat Integration",
-  "version": "0.1.16",
+  "version": "0.1.17",
   "minimum_chrome_version": "120",
   "description": "Sends a DW Alliance 'Suggest an edit' request (screenshot, note and the page's source files) to ChatGPT, Gemini, Grok or Claude in a tab, and shows the streamed reply next to the editor. Active only for signed-in site editors.",
   "permissions": [
@@ -61,6 +61,7 @@
         "lib/providers/claude.js",
         "lib/status.js",
         "lib/md.js",
+        "lib/envelope.js",
         "lib/pagefiles.js",
         "lib/chime.js",
         "content/panel.js",
@@ -80,6 +81,7 @@
         "lib/interpreter.js",
         "lib/done.js",
         "lib/assets.js",
+        "lib/envelope.js",
         "lib/runner.js",
         "lib/snapshot.js",
         "content/chatgpt.js"

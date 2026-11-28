@@ -147,11 +147,16 @@
         S.panel.setReply(rec.text, rec.files);
         if (rec.status === 'complete' || rec.status === 'stopped') S.panel.done(rec.status === 'stopped' ? 'stopped' : 'complete', true);
       }
-      toPage('dw-ext-restore', {
+      var rst = {
         ok: true, jobId: rec.jobId, path: rec.path || rec.pagePath || pagePath(), pageUrl: rec.pageUrl,
         status: rec.status, state: rec.state, text: rec.text, files: files2(rec.files), blocks: blocks2(rec.blocks),
         steps: rec.steps, note: rec.note, ai: rec.ai || rec.provider, error: rec.error, running: !!rec.running
-      });
+      };
+      var ras = assets2(rec.assets), rms = missed2(rec.assetsMissed), rev = envelope2(rec.envelope);
+      if (ras.length) rst.assets = ras;
+      if (rms) rst.assetsMissed = rms;
+      if (rev) rst.envelope = rev;
+      toPage('dw-ext-restore', rst);
     }).catch(function () {});
   }
   function scheduleRenew(p) {
@@ -325,6 +330,29 @@
     return { tags: Math.max(0, Math.min(50, m.tags | 0)), names: (Array.isArray(m.names) ? m.names : []).slice(0, 12).map(function (x) { return { name: String(x && x.name || '').slice(0, 120), why: String(x && x.why || '').slice(0, 20) }; }) };
   }
   function files2(fs) { return (fs || []).map(function (f) { return { name: f.name, url: f.url, kind: f.kind, needsTab: !!f.needsTab }; }); }
+  // v0.1.17: shared envelope payload (same shape for every provider), capped again here.
+  function envelope2(env) {
+    if (!env || typeof env !== 'object') return null;
+    var files = (Array.isArray(env.files) ? env.files : []).slice(0, 20).map(function (f) {
+      if (!f || typeof f !== 'object') return null;
+      var o = { path: String(f.path || '').slice(0, 300), type: String(f.type || '').slice(0, 80), encoding: String(f.encoding || '').slice(0, 16), ok: !!f.ok };
+      if (typeof f.bytes === 'number') o.bytes = f.bytes;
+      if (typeof f.md5 === 'string') o.md5 = f.md5.slice(0, 32);
+      if (typeof f.text === 'string' && f.text.length <= 10 * 1024 * 1024) o.text = f.text;
+      if (typeof f.b64 === 'string' && /^[A-Za-z0-9+/=]+$/.test(f.b64.slice(0, 200))) o.b64 = f.b64;
+      if (f.chip) o.chip = String(f.chip).slice(0, 160);
+      return o;
+    }).filter(Boolean);
+    return {
+      found: !!env.found, ok: !!env.ok, stagedOk: !!env.stagedOk, files: files,
+      issues: (Array.isArray(env.issues) ? env.issues : []).slice(0, 20).map(function (x) {
+        return { code: String(x && x.code || '').slice(0, 40), path: String(x && x.path || '').slice(0, 300), detail: String(x && x.detail || '').slice(0, 200) };
+      }),
+      manifest: (Array.isArray(env.manifest) ? env.manifest : []).slice(0, 20).map(function (m) {
+        return { path: String(m && m.path || '').slice(0, 300), type: String(m && m.type || '').slice(0, 80), bytes: m && typeof m.bytes === 'number' ? m.bytes : null, md5: String(m && m.md5 || '').slice(0, 32) };
+      })
+    };
+  }
   async function uploadSnapshot(body) {
     var brand = '';
     try { var sc = document.querySelector('script[data-brand]'); if (sc) brand = sc.getAttribute('data-brand') || ''; } catch (e) {}
@@ -363,9 +391,10 @@
       if (P) P.done(e.status);
       if (S.wantEvents) {
         var dn = { jobId: msg.jobId, status: e.status, text: e.text, files: files2(e.files), blocks: blocks2(e.blocks) };
-        var as2 = assets2(e.assets), ms2 = missed2(e.assetsMissed);
+        var as2 = assets2(e.assets), ms2 = missed2(e.assetsMissed), ev2 = envelope2(e.envelope);
         if (as2.length) dn.assets = as2;
         if (ms2) dn.assetsMissed = ms2;
+        if (ev2) dn.envelope = ev2;
         toPage('dw-ext-done', dn);
       }
     } else if (e.kind === 'error') {

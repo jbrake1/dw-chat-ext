@@ -3,11 +3,15 @@
  * them with dw-ext-submit. Everything from the page is untrusted: this file keeps only allowlisted types, safe
  * names and paths, and enforces count and size caps before anything is handed to the chat tab. */
 (function (root, factory) {
-  var api = factory();
+  var api = factory(root);
   if (typeof module === 'object' && module.exports) module.exports = api;
   else { root.DWX = root.DWX || {}; Object.assign(root.DWX, api); }
-})(typeof self !== 'undefined' ? self : globalThis, function () {
+})(typeof self !== 'undefined' ? self : globalThis, function (root) {
   'use strict';
+  function envelopeSpecText() {
+    var E = (typeof module === 'object' && module.exports) ? require('./envelope.js') : root.DWX;
+    return (E && E.envelopeSpec) ? E.envelopeSpec() : '';
+  }
   var LIMITS = { maxFiles: 10, maxFileBytes: 10 * 1024 * 1024, maxTotalBytes: 30 * 1024 * 1024, maxSkipped: 20 };
   // extension -> mime. The mime sent to the chat is always taken from this table, never from the page.
   var TYPES = {
@@ -147,12 +151,14 @@
       skipped.forEach(function (s) { lines.push('- ' + s.path + ' (' + (WHY[s.reason] || s.reason) + ')'); });
     }
     if (page.length) {
-      lines.push('', 'The files marked "current source of" are the exact current files on the site. Edit them, not a copy of the rendered page. For every file that must change, return the COMPLETE updated file (not a diff or a fragment) in its own code block in your reply (a download link alone is not enough), with a line just above the block that gives its path, for example "File: ' + page[0].path + '". Keep the same file names and paths. Do not return files that do not change. If the page needs a NEW picture or file that you make yourself (for example a resized copy), name the downloadable file exactly like the last part of the path the page links to (for /assets/img/beach-1600.webp the file must be beach-1600.webp) and write that full path in your reply.');
+      lines.push('', 'The files marked "current source of" are the exact current files on the site. Edit them, not a copy of the rendered page. For every file that must change, return the COMPLETE updated file (not a diff or a fragment) in the file envelope described below (a download link alone is not enough), using its path, for example "' + page[0].path + '". Keep the same file names and paths. Do not return files that do not change. If the page needs a NEW picture or file that you make yourself (for example a resized copy), name the downloadable file exactly like the last part of the path the page links to (for /assets/img/beach-1600.webp the file must be beach-1600.webp) and write that full path in your reply.');
     }
     var dest = mine.filter(function (f) { return f.path; });
     if (dest.length) {
-      lines.push('', 'The files marked "a file I am adding" are mine and go on the site at the path shown. To use one exactly as it is, write a line "File: ' + dest[0].path + '" (its own path) in your reply; for a picture, PDF or other binary file that line is all that is needed, because it cannot be sent back as text. If one of my text files has to change first, return the COMPLETE updated file in a code block with that "File:" line just above it. Write "File: <path>" only for a file that really should go on the site, and use the path I gave. Where my page needs to refer to such a file, use that path.');
+      lines.push('', 'The files marked "a file I am adding" are mine and go on the site at the path shown. To use one exactly as it is, include it in the file envelope below at path "' + dest[0].path + '" (its own path). For a picture, PDF or other binary file, use encoding="chip" and the exact file name, or encoding="base64". If one of my text files has to change first, return the COMPLETE updated file in an envelope block for that path. Write a file block only for a file that really should go on the site, and use the path I gave. Where my page needs to refer to such a file, use that path.');
     }
+    var spec = envelopeSpecText();
+    if (spec) lines.push('', spec);
     return lines.join('\n');
   }
   return { PAGE_FILE_LIMITS: LIMITS, AI_IMAGE_LIMITS: AI_IMG, shrinkImagesForAi: shrinkImagesForAi, shrinkOneForAi: shrinkOneForAi, PAGE_FILE_TYPES: TYPES, sanitizePageFiles: sanitizePageFiles, filesPrompt: filesPrompt };

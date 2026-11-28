@@ -67,7 +67,18 @@ test('prompt lists every attached file and asks for complete files with the same
   assert.match(t, /site\.css: current source of \/css\/site\.css/);
   assert.match(t, /Not attached:\n- \/img\/huge\.png \(too large\)/);
   assert.match(t, /COMPLETE updated file/); assert.match(t, /same file names and paths/);
+  assert.match(t, /DWX-FILE-BEGIN/); assert.match(t, /DWX-FILE-END/); assert.match(t, /DWX-MANIFEST/);
+  assert.match(t, /encoding="text"/); assert.match(t, /encoding="base64"/); assert.match(t, /encoding="chip"/);
   assert.equal(P.filesPrompt([], [], 'markup.jpg'), '');
+});
+
+test('the envelope spec in the prompt is the shared spec, not a per-provider variant', () => {
+  const r = P.sanitizePageFiles([f('index.html', '/index.html', '<html></html>')], []);
+  const t = P.filesPrompt(r.files, r.skipped, 'markup.jpg');
+  const E = require('../extension/lib/envelope.js');
+  assert.equal(t.includes(E.envelopeSpec()), true, 'filesPrompt must include envelopeSpec() verbatim');
+  assert.equal(typeof P.filesPrompt.length, 'number');
+  assert.ok(P.filesPrompt.length <= 3, 'filesPrompt has no provider argument');
 });
 
 test('runner uploads the screenshot and every page file in ONE message', async () => {

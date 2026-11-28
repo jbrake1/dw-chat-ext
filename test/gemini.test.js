@@ -286,8 +286,10 @@ test('v0.1.10: the whole-page reply (code block or raw paragraphs) matches the s
   const src = fs.readFileSync(fs.existsSync(sp) ? sp : path.join(__dirname, '../mock/markup.js'), 'utf8');   // the git tree keeps a copy of the served editor in mock/
   const grab = (name) => { const m = new RegExp('function ' + name + '\\([^)]*\\) \\{[\\s\\S]*?\\n  \\}').exec(src); assert.ok(m, name); return m[0]; };
   const grabVar = (name) => { const m = new RegExp('var ' + name + ' = [^\\n]*;').exec(src); assert.ok(m, name); return m[0]; };
-  const M = new Function('location', 'XT', 'brand', [grabVar('XT_LIM'), grabVar('XT_MIME'), grabVar('XT_SAVE_TYPES'), grabVar('XT_LANG'),
-    grab('xtExt'), grab('xtBase'), grab('xtHtmlFrom'), grab('xtKind'), grab('xtMatchBlock'), grab('xtUpdatesFrom'), grab('xtCap'), grab('xtProse'),
+  const envBlock = (src.match(/\/\/ <dwx-envelope-start>[\s\S]*?\/\/ <dwx-envelope-end>/) || [''])[0];
+  assert.ok(envBlock, 'markup.js is missing the shared envelope parser block');
+  const M = new Function('location', 'XT', 'brand', [envBlock, grabVar('XT_LIM'), grabVar('XT_MIME'), grabVar('XT_SAVE_TYPES'), grabVar('XT_LANG'),
+    grab('xtExt'), grab('xtBase'), grab('xtHtmlFrom'), grab('xtKind'), grab('xtB64Text'), grab('xtEnvelopeOf'), grab('xtEnvelopeDest'), grab('xtMatchBlock'), grab('xtUpdatesFrom'), grab('xtCap'), grab('xtProse'),
     'return { xtUpdatesFrom, xtProse };'].join('\n'))({ href: 'https://example.com/' }, { app: false }, 'B1');
   const SENT = [{ path: '/index.html', name: 'index.html', base: 'index.html', kind: 'html', page: true, text: null }];
   for (const q of ['reply=rawdoc', 'code=1']) {

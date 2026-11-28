@@ -3,12 +3,12 @@
  * Events go to hooks.emit(evt):
  *   {kind:'step', step, ok, detail}        progress of each interpreter step
  *   {kind:'chunk', seq, text, files}       snapshot of the assistant reply so far (relayed live; held while paused)
- *   {kind:'done', status:'complete'|'stopped', text, files, blocks:[{label, lang, code}]}
+ *   {kind:'done', status:'complete'|'stopped', text, files, blocks:[{label, lang, code}], envelope, assets}
  *   {kind:'error', step, code, sent, fatal}
  */
 (function (root, factory) {
   var deps = (typeof module === 'object' && module.exports)
-    ? { I: Object.assign({}, require('./interpreter.js'), require('./assets.js')), D: require('./done.js') }
+    ? { I: Object.assign({}, require('./interpreter.js'), require('./assets.js'), require('./envelope.js')), D: require('./done.js') }
     : { I: root.DWX, D: root.DWX };
   var api = factory(deps.I, deps.D);
   if (typeof module === 'object' && module.exports) module.exports = api;
@@ -88,6 +88,9 @@
       var evt = { kind: 'done', status: status, text: s.text, files: s.files, blocks: [] };
       try { evt.blocks = I.readBlocks(win, doc, instr, ctl.baseline); } catch (e) { evt.blocks = []; }
       function out() {
+        // v0.1.17: one shared envelope parser for every provider (text + chips). Per-provider
+        // code only collected the reply text and any download chips.
+        try { if (I.parseEnvelope) evt.envelope = I.parseEnvelope(evt.text || s.text || '', evt.assets || []); } catch (e) {}
         if (ctl.paused) { ctl.pendingFinal = evt; ctl.finished = true; }
         else { emit({ kind: 'chunk', seq: ++ctl.seq, text: s.text, files: s.files }); emit(evt); }
         result.resolve({ ok: true, status: status, text: s.text });

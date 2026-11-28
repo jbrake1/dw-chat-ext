@@ -1353,4 +1353,71 @@ scenarios['recover-toolbar'] = async (env) => {
   return c.steps;
 };
 
+
+// v0.1.17: shared file envelope. One format for every provider; these cases use the Gemini mock
+// only as a DOM host. Good, truncated, mismatched, and mixed (envelope + leftover File: block).
+async function envelopeCase(env, mode) {
+  const c = new L.Checks();
+  await env.login();
+  await env.sw.evaluate(async (u) => { const d = (await chrome.storage.local.get('dev')).dev || {}; d.devNewChatUrls = { gemini: u }; await chrome.storage.local.set({ dev: d }); }, env.mock.gemUrl + '/app?speed=15&tokens=14&reply=' + mode);
+  await env.sw.evaluate(() => self.__dw.setProvider('gemini'));
+  const dw = await env.ctx.newPage();
+  await dw.goto(env.dwUrl + '/editor.html');
+  env.dwPage = dw;
+  await dw.waitForSelector('#dw-markup-root, #dw-ext-root', { state: 'attached', timeout: 15000 });
+  const out = await sendAndWait(env, c, { timeout: 60000 });
+  c.check('done_detected', out.done === 'complete', out);
+  const card = await L.waitFor(async () => {
+    return dw.evaluate(() => {
+      const r = document.getElementById('dw-ext-actions'); const sr = r && r.shadowRoot;
+      const box = sr && (sr.querySelector('[data-state=staged]') || sr.querySelector('[data-state=envelope]'));
+      if (!box) return null;
+      const pub = box.querySelector('[data-act=publish]');
+      const resend = box.querySelector('[data-act=resend-format]');
+      const warns = Array.from(box.querySelectorAll('li.warn, li.miss')).map((li) => li.textContent);
+      const files = Array.from(box.querySelectorAll('[data-role=dw-ext-files] li')).map((li) => ({ text: li.textContent, path: li.getAttribute('data-path') || '', warn: li.classList.contains('warn') }));
+      return {
+        state: box.getAttribute('data-state'),
+        envelope: box.getAttribute('data-envelope') === '1',
+        pub: pub ? pub.textContent : null,
+        pubDisabled: pub ? !!pub.disabled : null,
+        resend: resend ? resend.textContent : null,
+        text: (box.querySelector('p') && box.querySelector('p').textContent) || box.textContent.slice(0, 500),
+        warns, files
+      };
+    });
+  }, 20000, 'envelope card').catch((e) => ({ error: String(e) }));
+  const staged = (env.mock.state.staged || []).filter((x) => x.action === 'create').map((x) => x.file_name);
+  return { c, card, staged, out };
+}
+
+scenarios['envelope-good'] = async (env) => {
+  const { c, card, staged } = await envelopeCase(env, 'envelope');
+  c.check('both_files_staged', staged.includes('site.css') && (staged.includes('index.html') || staged.includes('editor.html')), staged);
+  c.check('publish_on_no_resend', !!(card && !card.error && /Publish/.test(card.pub || '') && card.pubDisabled === false && !card.resend && !card.envelope), card);
+  return c.steps;
+};
+
+scenarios['envelope-trunc'] = async (env) => {
+  const { c, card, staged } = await envelopeCase(env, 'envelope-trunc');
+  c.check('nothing_or_no_complete_file_staged', !staged.includes('site.css'), staged);
+  c.check('amber_warning_and_resend', !!(card && card.resend === 'Ask AI to resend in format' && (card.envelope || card.state === 'envelope') && /format: truncated|truncated/i.test((card.warns || []).join(' ') + ' ' + (card.text || ''))), card);
+  return c.steps;
+};
+
+scenarios['envelope-mismatch'] = async (env) => {
+  const { c, card, staged } = await envelopeCase(env, 'envelope-mismatch');
+  c.check('mismatched_file_not_staged', !staged.includes('editor.html') && !staged.includes('index.html'), staged);
+  // The bad checksum must not stage a wrong file; warning + resend must show.
+  c.check('amber_warning_and_resend', !!(card && card.resend === 'Ask AI to resend in format' && (card.envelope || card.state === 'envelope') && /(md5|length|format:)/i.test((card.warns || []).join(' ') + ' ' + (card.text || ''))), card);
+  return c.steps;
+};
+
+scenarios['envelope-mixed'] = async (env) => {
+  const { c, card, staged } = await envelopeCase(env, 'envelope-mixed');
+  c.check('envelope_css_and_heuristic_page_staged', staged.includes('site.css') && staged.includes('editor.html'), staged);
+  c.check('publish_on', !!(card && /Publish/.test(card.pub || '') && card.pubDisabled === false), card);
+  return c.steps;
+};
+
 module.exports.scenarios = scenarios;

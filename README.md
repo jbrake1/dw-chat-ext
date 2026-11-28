@@ -4,6 +4,8 @@ A Manifest V3 Chrome extension for [DW Alliance](https://dwalliance.com) site ed
 
 ChatGPT is the first chat site and Chrome is the first browser. Adding another chat site later is a new JSON instructions file plus one config line, not a rewrite of the extension.
 
+**v0.1.17:** Suggest an edit asks ChatGPT, Gemini, Grok and Claude, in the same words, to return every file in a shared `DWX-FILE` envelope (path, type, bytes, md5, and a manifest). One parser validates the reply, keeps the older `File:` / download-chip heuristics as a fallback, and if something is missing or does not check out the panel lists it in amber with **Ask AI to resend in format** (a follow-up in the same chat). See [CHANGELOG.md](CHANGELOG.md).
+
 **v0.1.16:** a clearly labeled **Recover reply** button sits on the Suggest an edit toolbar from the first open (no session, pairing or timeout needed). Click it to open the paste-URL form; if you are not paired yet, it tells you how to pair and then continues. See [CHANGELOG.md](CHANGELOG.md).
 
 **v0.1.15:** if Gemini already wrote a reply but the stream watcher timed out, the extension rescans that chat (including shadow roots) and stages the usual preview; you can also recover a reply by pasting a chat URL (Gemini first; ChatGPT, Grok and Claude too). Tracking query parameters are stripped. The extension only reads the chat — it never sends, deletes, renames or shares. See [CHANGELOG.md](CHANGELOG.md).

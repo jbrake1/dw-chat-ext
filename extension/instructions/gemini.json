@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "site": "gemini",
-  "revision": 5,
-  "version": "2026.11.27-5",
+  "revision": 6,
+  "version": "2026.11.28-6",
   "minExtVersion": "0.1.12",
   "verified": false,
-  "notes": "UNVERIFIED against a live signed-in gemini.google.com (built from public knowledge of its web DOM plus owner snapshot s2b34afff, selectors only, and the owner's v0.1.9 retest). rev 2: Upload & tools menu + page hook (content/ai-hook.js), drop and paste fallbacks, growth-based chip confirmation, inlineFallback. rev 3: steps.blocks.markdownText reads the reply as markdown (code blocks as fences, raw HTML runs fenced, whole documents become blocks). Chip and code-block names are still unverified. rev 4 (v0.1.12): steps.files.generated reads files Gemini made with code (download chips under the reply) once the reply is done. Chip markup is unverified against a live reply; needs extension 0.1.12. rev 5 (v0.1.15): broader assistant and stop selectors (response-container, aria-label Gemini response, stop-button / Stop generating) so a reply the older list missed can still be read; the extension also rescans on no_stream and can recover from a chat URL. Every selector can be overridden by publishing a new revision of this file.",
+  "notes": "UNVERIFIED against a live signed-in gemini.google.com (built from public knowledge of its web DOM plus owner snapshot s2b34afff, selectors only, and the owner's v0.1.9 retest). rev 2: Upload & tools menu + page hook (content/ai-hook.js), drop and paste fallbacks, growth-based chip confirmation, inlineFallback. rev 3: steps.blocks.markdownText reads the reply as markdown (code blocks as fences, raw HTML runs fenced, whole documents become blocks). Chip and code-block names are still unverified. rev 4 (v0.1.12): steps.files.generated reads files Gemini made with code (download chips under the reply) once the reply is done. Chip markup is unverified against a live reply; needs extension 0.1.12. rev 5 (v0.1.15): broader assistant and stop selectors (response-container, aria-label Gemini response, stop-button / Stop generating) so a reply the older list missed can still be read; the extension also rescans on no_stream and can recover from a chat URL. Every selector can be overridden by publishing a new revision of this file. rev 6 (v0.1.17): Returned files use the shared DWX-FILE envelope from the Suggest an edit prompt (the same format for ChatGPT, Gemini, Grok and Claude). This file is only the site's DOM selectors and flow; the envelope spec and parser are shared.",
   "match": {
     "hosts": [
       "gemini.google.com"
@@ -361,7 +361,7 @@
   },
   "integrity": {
     "alg": "sha256",
-    "hash": "c4fb62e1364c8fe8237d3f46a22d9afa73782f554c8cfcea24542972f4536084",
+    "hash": "87055ea52d02401bb96096493be5f838fa731f9712e8c07e6ea0b928b2bab3bc",
     "sig": "",
     "keyId": ""
   }
